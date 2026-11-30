@@ -335,18 +335,17 @@ export const q = {
         ),
     }),
   // Link previews: a failed preview (expired, used, wrong email) does not get better on retry.
+  // The token goes in the body, never in a URL, so access logs do not hold it.
   invite: (token: string) =>
     queryOptions({
       queryKey: ['invite', token],
-      queryFn: () =>
-        call(api().GET('/invites/{token}', { params: { path: { token } } })),
+      queryFn: () => call(api().POST('/invites/preview', { body: { token } })),
       retry: false,
     }),
   sharePreview: (token: string) =>
     queryOptions({
       queryKey: ['share-preview', token],
-      queryFn: () =>
-        call(api().GET('/shares/{token}', { params: { path: { token } } })),
+      queryFn: () => call(api().POST('/shares/preview', { body: { token } })),
       retry: false,
     }),
 }

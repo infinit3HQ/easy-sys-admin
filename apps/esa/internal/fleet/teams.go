@@ -602,7 +602,7 @@ func (s *Service) CreateInvite(ctx context.Context, a Actor, role Role, email st
 	if err != nil {
 		return InviteView{}, "", err
 	}
-	return out, s.publicURL.JoinPath("/invite", token).String(), nil
+	return out, s.linkURL("/invite", token), nil
 }
 
 // RevokeInvite deletes a pending invite of the current organization. Owners and admins.

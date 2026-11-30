@@ -221,7 +221,7 @@ base-uri 'none'; object-src 'none'; form-action 'self'
 ## Logs
 
 - The request log records method, path, status, and duration. It never logs query strings, because OIDC callbacks carry the authorization code there. Successful `/healthz` checks and `/metrics` scrapes are not logged.
-- `api.RedactPath` replaces the token segment of paths under `/enroll/`, `/api/v1/invites/`, `/api/v1/shares/`, `/invite/`, and `/share/` with `[redacted]`. It applies to request logs, panic logs, and API error logs.
+- `api.RedactPath` replaces the token segment of paths under `/enroll/`, `/api/v1/invites/`, `/api/v1/shares/`, `/invite/`, and `/share/` with `[redacted]`. It applies to request logs, panic logs, and API error logs. New invite and share links carry the token after the `#`, which browsers do not send, and the page posts it in a request body ([teams.md](teams.md#link-tokens)). The path forms remain for links issued before that, until they expire.
 - Notification errors name only the host, because a webhook URL can hold a secret. The channel's visible `last_error` holds only an error category; the detail goes to the server log.
 - Errors from a helper install have the sudo password replaced with `[password]`.
 
@@ -316,7 +316,7 @@ These items came out of a review of the code and the deploy pipeline. Each has a
 - **Self-hosted runner on a public repository.** A repository-level self-hosted runner can be asked to run jobs by a workflow in a pull request from a fork. Where the repository is public, set Settings > Actions > General > Fork pull request workflows to require approval for all outside contributors, and give the deploy runner to a private repository or an organization runner group limited to the deploy workflow. The runner user is in the `docker` group, which is root on that host. Nightly and production share one runner and one Docker daemon.
 - **Client address behind another container.** The control plane reads the rightmost `X-Forwarded-For` entry, which Traefik appends. Another container on the same Docker network as the web container can send requests to it directly and choose that value, which defeats the per-address limits. Put the web container on a network shared only with Traefik.
 - **Image checks.** A viewer, or a token with only `read`, can ask a server in their own space to check its container images against the registries.
-- **Access logs.** Invite and share links carry their token in the path. If your reverse proxy writes access logs, they contain those tokens until the links are used or expire.
+- **Access logs.** Enroll links carry their token in the path, and so do invite and share links issued before tokens moved to the URL fragment. If your reverse proxy writes access logs, they contain those tokens until the links are used or expire. New invite and share links keep the token out of the request line.
 - **OIDC providers.** esa links a provider sign-in to an existing account by a verified email address. It trusts the provider's `email_verified` claim, so use only providers that verify addresses.
 - **Agent credential lifetime.** An agent credential lasts a year and is a bearer token until rotated.
 - **Debian `staff` group.** On Debian-family hosts members of `staff` can write `/usr/local/lib`, where the helper lives. They are already close to root on such hosts.

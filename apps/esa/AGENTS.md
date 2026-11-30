@@ -52,7 +52,7 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 ## Secrets
 
 - Never log secrets, tokens, passwords, private keys, or full request bodies.
-- Log paths through `api.RedactPath`. Enroll, invite, and share tokens sit in URL paths.
+- Log paths through `api.RedactPath`. Enroll tokens sit in URL paths, and so do invite and share tokens of links issued before they moved to the URL fragment. New invite and share links send the token in a request body.
 - Store tokens and link secrets as hashes (`randomToken`, `hashToken`). Store credentials sealed with `crypto`.
 - Never return a saved password or private key from the API.
 

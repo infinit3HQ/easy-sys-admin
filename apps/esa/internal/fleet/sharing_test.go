@@ -35,11 +35,11 @@ func shareMember(t *testing.T, s *Service, accountID int64, user Actor, role Rol
 
 func shareToken(t *testing.T, url string) string {
 	t.Helper()
-	i := strings.LastIndex(url, "/share/")
-	if i < 0 {
+	tok, ok := strings.CutPrefix(url, "http://localhost:3000/share#")
+	if !ok || tok == "" {
 		t.Fatalf("share URL %q", url)
 	}
-	return url[i+len("/share/"):]
+	return tok
 }
 
 func wantErr(t *testing.T, what string, err, target error) {
@@ -373,7 +373,7 @@ func TestShareAcceptRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(link.URL, "http://localhost:3000/share/") || link.Link.Access != AccessOperate ||
+	if !strings.HasPrefix(link.URL, "http://localhost:3000/share#") || link.Link.Access != AccessOperate ||
 		link.Link.ExpiresAt.Sub(link.Link.CreatedAt) != 7*24*time.Hour || link.Link.CreatedBy == "" {
 		t.Errorf("link = %+v", link)
 	}

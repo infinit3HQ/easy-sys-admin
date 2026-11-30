@@ -946,6 +946,14 @@ type AcceptShareRequest struct {
 	TeamId int64 `json:"teamId"`
 }
 
+// AcceptShareTokenRequest defines model for AcceptShareTokenRequest.
+type AcceptShareTokenRequest struct {
+	TeamId int64 `json:"teamId"`
+
+	// Token The secret part of the share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // AccessReport defines model for AccessReport.
 type AccessReport = proto.AccessReport
 
@@ -1272,7 +1280,7 @@ type CreateTokenRequest struct {
 type CreatedInvite struct {
 	Invite Invite `json:"invite"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1280,7 +1288,7 @@ type CreatedInvite struct {
 type CreatedShareLink struct {
 	Link ShareLink `json:"link"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1807,6 +1815,12 @@ type KeyOccurrence struct {
 	ServerId   int64     `json:"serverId"`
 	ServerName string    `json:"serverName"`
 	User       string    `json:"user"`
+}
+
+// LinkTokenRequest defines model for LinkTokenRequest.
+type LinkTokenRequest struct {
+	// Token The secret part of an invite or share link, after the # in the URL.
+	Token string `json:"token"`
 }
 
 // Listener defines model for Listener.
@@ -2843,6 +2857,12 @@ type AssignIncidentJSONRequestBody AssignIncidentJSONBody
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
 
+// AcceptInviteTokenJSONRequestBody defines body for AcceptInviteToken for application/json ContentType.
+type AcceptInviteTokenJSONRequestBody = LinkTokenRequest
+
+// PreviewInviteJSONRequestBody defines body for PreviewInvite for application/json ContentType.
+type PreviewInviteJSONRequestBody = LinkTokenRequest
+
 // LabelKeyJSONRequestBody defines body for LabelKey for application/json ContentType.
 type LabelKeyJSONRequestBody = KeyLabelRequest
 
@@ -2927,7 +2947,15 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// AcceptShareLinkTokenJSONRequestBody defines body for AcceptShareLinkToken for application/json ContentType.
+type AcceptShareLinkTokenJSONRequestBody = AcceptShareTokenRequest
+
+// PreviewShareLinkJSONRequestBody defines body for PreviewShareLink for application/json ContentType.
+type PreviewShareLinkJSONRequestBody = LinkTokenRequest
+
 // AcceptShareLinkJSONRequestBody defines body for AcceptShareLink for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type AcceptShareLinkJSONRequestBody = AcceptShareRequest
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
@@ -3064,11 +3092,21 @@ type ServerInterface interface {
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(w http.ResponseWriter, r *http.Request, incidentId IncidentId)
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	// (POST /invites/accept)
+	AcceptInviteToken(w http.ResponseWriter, r *http.Request)
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	// (POST /invites/preview)
+	PreviewInvite(w http.ResponseWriter, r *http.Request)
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	// (GET /invites/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(w http.ResponseWriter, r *http.Request, token LinkToken)
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	// (POST /invites/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(w http.ResponseWriter, r *http.Request, token LinkToken)
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
 	// (GET /keys)
@@ -3298,11 +3336,21 @@ type ServerInterface interface {
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(w http.ResponseWriter, r *http.Request, linkId int64)
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	// (POST /shares/accept)
+	AcceptShareLinkToken(w http.ResponseWriter, r *http.Request)
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	// (POST /shares/preview)
+	PreviewShareLink(w http.ResponseWriter, r *http.Request)
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	// (GET /shares/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(w http.ResponseWriter, r *http.Request, token LinkToken)
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	// (POST /shares/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(w http.ResponseWriter, r *http.Request, token LinkToken)
 	// ListTokens Your API tokens in this account (browser sessions only)
 	// (GET /tokens)
@@ -4308,6 +4356,34 @@ func (siw *ServerInterfaceWrapper) SnoozeIncident(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SnoozeIncident(w, r, incidentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptInviteToken operation middleware
+func (siw *ServerInterfaceWrapper) AcceptInviteToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptInviteToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewInvite operation middleware
+func (siw *ServerInterfaceWrapper) PreviewInvite(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewInvite(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6366,6 +6442,34 @@ func (siw *ServerInterfaceWrapper) RevokeShareLink(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptShareLinkToken operation middleware
+func (siw *ServerInterfaceWrapper) AcceptShareLinkToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptShareLinkToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewShareLink operation middleware
+func (siw *ServerInterfaceWrapper) PreviewShareLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewShareLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetShareLink operation middleware
 func (siw *ServerInterfaceWrapper) GetShareLink(w http.ResponseWriter, r *http.Request) {
 
@@ -6611,6 +6715,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org/invites", wrapper.ListInvites)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/org/invites", wrapper.CreateInvite)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org/invites/{inviteId}", wrapper.RevokeInvite)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/preview", wrapper.PreviewInvite)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/accept", wrapper.AcceptInviteToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invites/{token}", wrapper.GetInvite)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/{token}/accept", wrapper.AcceptInvite)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/fleet/overview", wrapper.GetFleetOverview)
@@ -6660,6 +6766,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/share-links/{linkId}", wrapper.RevokeShareLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/group-shares/{shareId}", wrapper.RemoveGroupShare)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/group-shares/{shareId}", wrapper.UpdateGroupShare)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/preview", wrapper.PreviewShareLink)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/accept", wrapper.AcceptShareLinkToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/shares/{token}", wrapper.GetShareLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/{token}/accept", wrapper.AcceptShareLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs", wrapper.ListRuns)
@@ -8344,6 +8452,84 @@ type SnoozeIncidentdefaultJSONResponse struct {
 }
 
 func (response SnoozeIncidentdefaultJSONResponse) VisitSnoozeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInviteTokenRequestObject struct {
+	Body *AcceptInviteTokenJSONRequestBody
+}
+
+type AcceptInviteTokenResponseObject interface {
+	VisitAcceptInviteTokenResponse(w http.ResponseWriter) error
+}
+
+type AcceptInviteToken200JSONResponse AccountMembership
+
+func (response AcceptInviteToken200JSONResponse) VisitAcceptInviteTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInviteTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AcceptInviteTokendefaultJSONResponse) VisitAcceptInviteTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewInviteRequestObject struct {
+	Body *PreviewInviteJSONRequestBody
+}
+
+type PreviewInviteResponseObject interface {
+	VisitPreviewInviteResponse(w http.ResponseWriter) error
+}
+
+type PreviewInvite200JSONResponse InvitePreview
+
+func (response PreviewInvite200JSONResponse) VisitPreviewInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewInvitedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewInvitedefaultJSONResponse) VisitPreviewInviteResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -11322,6 +11508,84 @@ func (response RevokeShareLinkdefaultJSONResponse) VisitRevokeShareLinkResponse(
 	return err
 }
 
+type AcceptShareLinkTokenRequestObject struct {
+	Body *AcceptShareLinkTokenJSONRequestBody
+}
+
+type AcceptShareLinkTokenResponseObject interface {
+	VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error
+}
+
+type AcceptShareLinkToken200JSONResponse GroupShare
+
+func (response AcceptShareLinkToken200JSONResponse) VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptShareLinkTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AcceptShareLinkTokendefaultJSONResponse) VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewShareLinkRequestObject struct {
+	Body *PreviewShareLinkJSONRequestBody
+}
+
+type PreviewShareLinkResponseObject interface {
+	VisitPreviewShareLinkResponse(w http.ResponseWriter) error
+}
+
+type PreviewShareLink200JSONResponse SharePreview
+
+func (response PreviewShareLink200JSONResponse) VisitPreviewShareLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewShareLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewShareLinkdefaultJSONResponse) VisitPreviewShareLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetShareLinkRequestObject struct {
 	Token LinkToken `json:"token"`
 }
@@ -11642,11 +11906,21 @@ type StrictServerInterface interface {
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(ctx context.Context, request SnoozeIncidentRequestObject) (SnoozeIncidentResponseObject, error)
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	// (POST /invites/accept)
+	AcceptInviteToken(ctx context.Context, request AcceptInviteTokenRequestObject) (AcceptInviteTokenResponseObject, error)
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	// (POST /invites/preview)
+	PreviewInvite(ctx context.Context, request PreviewInviteRequestObject) (PreviewInviteResponseObject, error)
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	// (GET /invites/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(ctx context.Context, request GetInviteRequestObject) (GetInviteResponseObject, error)
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	// (POST /invites/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error)
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
 	// (GET /keys)
@@ -11876,11 +12150,21 @@ type StrictServerInterface interface {
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(ctx context.Context, request RevokeShareLinkRequestObject) (RevokeShareLinkResponseObject, error)
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	// (POST /shares/accept)
+	AcceptShareLinkToken(ctx context.Context, request AcceptShareLinkTokenRequestObject) (AcceptShareLinkTokenResponseObject, error)
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	// (POST /shares/preview)
+	PreviewShareLink(ctx context.Context, request PreviewShareLinkRequestObject) (PreviewShareLinkResponseObject, error)
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	// (GET /shares/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(ctx context.Context, request GetShareLinkRequestObject) (GetShareLinkResponseObject, error)
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	// (POST /shares/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(ctx context.Context, request AcceptShareLinkRequestObject) (AcceptShareLinkResponseObject, error)
 	// ListTokens Your API tokens in this account (browser sessions only)
 	// (GET /tokens)
@@ -13131,6 +13415,68 @@ func (sh *strictHandler) SnoozeIncident(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SnoozeIncidentResponseObject); ok {
 		if err := validResponse.VisitSnoozeIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptInviteToken operation middleware
+func (sh *strictHandler) AcceptInviteToken(w http.ResponseWriter, r *http.Request) {
+	var request AcceptInviteTokenRequestObject
+
+	var body AcceptInviteTokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptInviteToken(ctx, request.(AcceptInviteTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptInviteToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptInviteTokenResponseObject); ok {
+		if err := validResponse.VisitAcceptInviteTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewInvite operation middleware
+func (sh *strictHandler) PreviewInvite(w http.ResponseWriter, r *http.Request) {
+	var request PreviewInviteRequestObject
+
+	var body PreviewInviteJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewInvite(ctx, request.(PreviewInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewInviteResponseObject); ok {
+		if err := validResponse.VisitPreviewInviteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -15331,6 +15677,68 @@ func (sh *strictHandler) RevokeShareLink(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeShareLinkResponseObject); ok {
 		if err := validResponse.VisitRevokeShareLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptShareLinkToken operation middleware
+func (sh *strictHandler) AcceptShareLinkToken(w http.ResponseWriter, r *http.Request) {
+	var request AcceptShareLinkTokenRequestObject
+
+	var body AcceptShareLinkTokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptShareLinkToken(ctx, request.(AcceptShareLinkTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptShareLinkToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptShareLinkTokenResponseObject); ok {
+		if err := validResponse.VisitAcceptShareLinkTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewShareLink operation middleware
+func (sh *strictHandler) PreviewShareLink(w http.ResponseWriter, r *http.Request) {
+	var request PreviewShareLinkRequestObject
+
+	var body PreviewShareLinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewShareLink(ctx, request.(PreviewShareLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewShareLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewShareLinkResponseObject); ok {
+		if err := validResponse.VisitPreviewShareLinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -324,12 +324,49 @@ paths:
           description: Revoked
         default: { $ref: '#/components/responses/Error' }
 
+  /invites/preview:
+    post:
+      operationId: previewInvite
+      summary: What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+      tags: [organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinkTokenRequest' }
+      responses:
+        '200':
+          description: Invite preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitePreview' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /invites/accept:
+    post:
+      operationId: acceptInviteToken
+      summary: Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+      tags: [organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinkTokenRequest' }
+      responses:
+        '200':
+          description: The new membership
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountMembership' }
+        default: { $ref: '#/components/responses/Error' }
+
   /invites/{token}:
     parameters:
       - $ref: '#/components/parameters/LinkToken'
     get:
       operationId: getInvite
-      summary: What an invite link offers, for the signed-in user
+      summary: What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
+      deprecated: true
       tags: [organizations]
       responses:
         '200':
@@ -344,7 +381,8 @@ paths:
       - $ref: '#/components/parameters/LinkToken'
     post:
       operationId: acceptInvite
-      summary: Join the organization and switch this session to it (browser sessions only)
+      summary: Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
+      deprecated: true
       tags: [organizations]
       responses:
         '200':
@@ -1132,12 +1170,49 @@ paths:
           description: Removed
         default: { $ref: '#/components/responses/Error' }
 
+  /shares/preview:
+    post:
+      operationId: previewShareLink
+      summary: What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+      tags: [sharing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinkTokenRequest' }
+      responses:
+        '200':
+          description: Share preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SharePreview' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /shares/accept:
+    post:
+      operationId: acceptShareLinkToken
+      summary: Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+      tags: [sharing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptShareTokenRequest' }
+      responses:
+        '200':
+          description: The new share
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupShare' }
+        default: { $ref: '#/components/responses/Error' }
+
   /shares/{token}:
     parameters:
       - $ref: '#/components/parameters/LinkToken'
     get:
       operationId: getShareLink
-      summary: What a share link offers, and which of the caller's teams can accept it
+      summary: What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
+      deprecated: true
       tags: [sharing]
       responses:
         '200':
@@ -1152,7 +1227,8 @@ paths:
       - $ref: '#/components/parameters/LinkToken'
     post:
       operationId: acceptShareLink
-      summary: Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+      summary: Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
+      deprecated: true
       tags: [sharing]
       requestBody:
         required: true
@@ -2378,7 +2454,7 @@ components:
       required: [invite, url]
       properties:
         invite: { $ref: '#/components/schemas/Invite' }
-        url: { type: string, description: 'The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once.' }
+        url: { type: string, description: 'The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.' }
 
     InvitePreview:
       type: object
@@ -2461,7 +2537,7 @@ components:
       required: [link, url]
       properties:
         link: { $ref: '#/components/schemas/ShareLink' }
-        url: { type: string, description: 'The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once.' }
+        url: { type: string, description: 'The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.' }
 
     SharePreview:
       type: object
@@ -2482,6 +2558,19 @@ components:
       required: [teamId]
       properties:
         teamId: { type: integer, format: int64 }
+
+    AcceptShareTokenRequest:
+      type: object
+      required: [token, teamId]
+      properties:
+        token: { type: string, maxLength: 128, description: 'The secret part of the share link, after the # in the URL.' }
+        teamId: { type: integer, format: int64 }
+
+    LinkTokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 128, description: 'The secret part of an invite or share link, after the # in the URL.' }
 
     ActionResult:
       type: object

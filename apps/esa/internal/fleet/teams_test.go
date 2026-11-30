@@ -18,7 +18,7 @@ func inTeam(a Actor, m store.Membership) Actor {
 
 func inviteToken(t *testing.T, url string) string {
 	t.Helper()
-	tok, ok := strings.CutPrefix(url, "http://localhost:3000/invite/")
+	tok, ok := strings.CutPrefix(url, "http://localhost:3000/invite#")
 	if !ok || tok == "" {
 		t.Fatalf("invite url = %q", url)
 	}

@@ -41,6 +41,15 @@ func randomToken(prefix string) (token string, hash []byte) {
 	return token, hashToken(token)
 }
 
+// linkURL is a one-time link with its token in the fragment. Browsers do
+// not send the fragment, so the token stays out of proxy access logs; the
+// page reads it and posts it in a request body.
+func (s *Service) linkURL(page, token string) string {
+	u := s.publicURL.JoinPath(page)
+	u.Fragment = token
+	return u.String()
+}
+
 func hashToken(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
