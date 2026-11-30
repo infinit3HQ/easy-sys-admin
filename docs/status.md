@@ -98,6 +98,7 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Optional system SMTP (`ESA_SMTP_*`) for password confirmation and reset. Messages are HTML, with a plain-text copy. A password account cannot sign in until it opens the link and chooses its password there. Google sign-in does not, and the same verified email joins the existing account. Off unless the host is set. Sends are limited to 3 an hour per address and 10 an hour per client.
 - Invite and share links carry their token in the URL fragment, and the page sends it in a request body, so proxy access logs do not hold it. Links issued with the token in the path keep working until they expire (`TestLinkTokenRoutes`, and the invite and share tests in `teams_test.go` and `sharing_test.go`).
 - Personal spaces, organizations with owner, admin, and viewer roles, extra teams that grant admin on chosen groups, invites, and groups shared between organizations with view or operate access (tests in `teams_test.go`, `roles_test.go`, `sharing_test.go`, and `isolation_test.go`). `ESA_BETA_LIMITS` (off by default) caps a user at one organization besides their personal space and each account at 10 servers.
+- Two-factor sign-in with an authenticator app (TOTP), recovery codes, a code step after password and provider sign-in, and an organization setting that requires it of every member (`twofactor_test.go`, `twofactor_org_test.go` in `fleet`, `twofactor_test.go` in `auth` and `api`, `totp_test.go` with the RFC test vectors).
 
 ### Server helper hardening
 
@@ -128,6 +129,7 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Following logs live.
 - A configurable poll interval (fixed at 1 minute).
 - CLI commands for organizations, teams, and sharing. They are in the web app and the API only.
+- Passkeys (WebAuthn). Two-factor sign-in uses authenticator app codes only. An administrator cannot reset another user's two-factor sign-in; the operator deletes the row in the database.
 - On a run shared with another organization, the overall status can reflect servers that organization cannot see.
 - RHEL-family releases other than Rocky Linux 9. A Rocky VM reboot and an external production deployment on Rocky have not been verified.
 - A new helper action needs a helper reinstall on older servers. The server page lists what a reinstall would add.

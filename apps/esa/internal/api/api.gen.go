@@ -1890,7 +1890,13 @@ type Me struct {
 
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
-	User   User     `json:"user"`
+
+	// TwoFactorEnabled The user has two-factor sign-in on.
+	TwoFactorEnabled bool `json:"twoFactorEnabled"`
+
+	// TwoFactorRequired The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required.
+	TwoFactorRequired bool `json:"twoFactorRequired"`
+	User              User `json:"user"`
 
 	// ViaToken True when the request used an API token.
 	ViaToken bool `json:"viaToken"`
@@ -1905,8 +1911,11 @@ type Member struct {
 
 	// TeamIds Teams (from listTeams) the member is in.
 	TeamIds []int64 `json:"teamIds"`
-	UserId  int64   `json:"userId"`
-	You     bool    `json:"you"`
+
+	// TwoFactor The member has two-factor sign-in on.
+	TwoFactor bool  `json:"twoFactor"`
+	UserId    int64 `json:"userId"`
+	You       bool  `json:"you"`
 }
 
 // MemberList defines model for MemberList.
@@ -1984,7 +1993,10 @@ type Organization struct {
 	MemberCount   int       `json:"memberCount"`
 	Name          string    `json:"name"`
 	Personal      bool      `json:"personal"`
-	Role          Role      `json:"role"`
+
+	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
+	RequireTwoFactor bool `json:"requireTwoFactor"`
+	Role             Role `json:"role"`
 
 	// ViewerTeamName Display name of the built-in team holding everyone with the viewer role.
 	ViewerTeamName string `json:"viewerTeamName"`
@@ -1993,6 +2005,11 @@ type Organization struct {
 // OrganizationInput defines model for OrganizationInput.
 type OrganizationInput struct {
 	Name string `json:"name"`
+}
+
+// OrganizationTwoFactorRequest defines model for OrganizationTwoFactorRequest.
+type OrganizationTwoFactorRequest struct {
+	Required bool `json:"required"`
 }
 
 // PatchReport defines model for PatchReport.
@@ -2150,6 +2167,12 @@ type ProbeResult struct {
 
 	// KeyType Example: ssh-ed25519
 	KeyType string `json:"keyType"`
+}
+
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	// Codes Single-use codes. Each one stands in for an authenticator app code once.
+	Codes []string `json:"codes"`
 }
 
 // RecoveryReport defines model for RecoveryReport.
@@ -2533,6 +2556,31 @@ type TokenList struct {
 	Items []Token `json:"items"`
 }
 
+// TwoFactorCode defines model for TwoFactorCode.
+type TwoFactorCode struct {
+	// Code A 6-digit code from the authenticator app, or a recovery code where the operation accepts one.
+	Code string `json:"code"`
+}
+
+// TwoFactorSetup defines model for TwoFactorSetup.
+type TwoFactorSetup struct {
+	// Secret The secret in base32, for typing into an authenticator app.
+	Secret string `json:"secret"`
+
+	// Uri otpauth:// link with the secret, for a QR code.
+	Uri string `json:"uri"`
+}
+
+// TwoFactorStatus defines model for TwoFactorStatus.
+type TwoFactorStatus struct {
+	Enabled   bool       `json:"enabled"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+
+	// Pending A secret was made and not confirmed yet. Sign-in does not ask for a code.
+	Pending           bool `json:"pending"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+}
+
 // UpdateChannelRequest defines model for UpdateChannelRequest.
 type UpdateChannelRequest struct {
 	Enabled bool `json:"enabled"`
@@ -2883,6 +2931,15 @@ type CreateMaintenanceJSONRequestBody = MaintenanceRequest
 // SwitchAccountJSONRequestBody defines body for SwitchAccount for application/json ContentType.
 type SwitchAccountJSONRequestBody = SwitchAccountRequest
 
+// ConfirmTwoFactorJSONRequestBody defines body for ConfirmTwoFactor for application/json ContentType.
+type ConfirmTwoFactorJSONRequestBody = TwoFactorCode
+
+// DisableTwoFactorJSONRequestBody defines body for DisableTwoFactor for application/json ContentType.
+type DisableTwoFactorJSONRequestBody = TwoFactorCode
+
+// RegenerateRecoveryCodesJSONRequestBody defines body for RegenerateRecoveryCodes for application/json ContentType.
+type RegenerateRecoveryCodesJSONRequestBody = TwoFactorCode
+
 // UpdateOrganizationJSONRequestBody defines body for UpdateOrganization for application/json ContentType.
 type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 
@@ -2897,6 +2954,9 @@ type CreateTeamJSONRequestBody = TeamInput
 
 // UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
 type UpdateTeamJSONRequestBody = TeamInput
+
+// SetOrganizationTwoFactorJSONRequestBody defines body for SetOrganizationTwoFactor for application/json ContentType.
+type SetOrganizationTwoFactorJSONRequestBody = OrganizationTwoFactorRequest
 
 // CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
 type CreateOrganizationJSONRequestBody = OrganizationInput
@@ -3140,6 +3200,21 @@ type ServerInterface interface {
 	// SwitchAccount Change the account this browser session works in
 	// (PUT /me/account)
 	SwitchAccount(w http.ResponseWriter, r *http.Request)
+	// GetTwoFactor Your two-factor sign-in status
+	// (GET /me/two-factor)
+	GetTwoFactor(w http.ResponseWriter, r *http.Request)
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/confirm)
+	ConfirmTwoFactor(w http.ResponseWriter, r *http.Request)
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/disable)
+	DisableTwoFactor(w http.ResponseWriter, r *http.Request)
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/recovery-codes)
+	RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/setup)
+	StartTwoFactor(w http.ResponseWriter, r *http.Request)
 	// Offboarding Keys with this name from the files a current helper has read
 	// (GET /offboarding)
 	Offboarding(w http.ResponseWriter, r *http.Request, params OffboardingParams)
@@ -3188,6 +3263,9 @@ type ServerInterface interface {
 	// AddTeamMember Add a member of the organization to a team (owners and admins)
 	// (PUT /org/teams/{teamId}/members/{userId})
 	AddTeamMember(w http.ResponseWriter, r *http.Request, teamId TeamId, userId UserId)
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	// (PUT /org/two-factor)
+	SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request)
 	// CreateOrganization Create an organization; the caller becomes its owner (browser sessions only)
 	// (POST /orgs)
 	CreateOrganization(w http.ResponseWriter, r *http.Request)
@@ -4569,6 +4647,76 @@ func (siw *ServerInterfaceWrapper) SwitchAccount(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegenerateRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Offboarding operation middleware
 func (siw *ServerInterfaceWrapper) Offboarding(w http.ResponseWriter, r *http.Request) {
 
@@ -4924,6 +5072,20 @@ func (siw *ServerInterfaceWrapper) AddTeamMember(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AddTeamMember(w, r, teamId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetOrganizationTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetOrganizationTwoFactor(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6739,10 +6901,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/config", wrapper.GetAuthConfig)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/account", wrapper.SwitchAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/two-factor", wrapper.GetTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/setup", wrapper.StartTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/confirm", wrapper.ConfirmTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/disable", wrapper.DisableTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/recovery-codes", wrapper.RegenerateRecoveryCodes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orgs", wrapper.CreateOrganization)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org", wrapper.DeleteOrganization)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org", wrapper.GetOrganization)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org", wrapper.UpdateOrganization)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/org/two-factor", wrapper.SetOrganizationTwoFactor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org/members/{userId}", wrapper.RemoveMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org/members/{userId}", wrapper.UpdateMember)
@@ -8918,6 +9086,193 @@ func (response SwitchAccountdefaultJSONResponse) VisitSwitchAccountResponse(w ht
 	return err
 }
 
+type GetTwoFactorRequestObject struct {
+}
+
+type GetTwoFactorResponseObject interface {
+	VisitGetTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type GetTwoFactor200JSONResponse TwoFactorStatus
+
+func (response GetTwoFactor200JSONResponse) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTwoFactordefaultJSONResponse) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmTwoFactorRequestObject struct {
+	Body *ConfirmTwoFactorJSONRequestBody
+}
+
+type ConfirmTwoFactorResponseObject interface {
+	VisitConfirmTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type ConfirmTwoFactor200JSONResponse RecoveryCodes
+
+func (response ConfirmTwoFactor200JSONResponse) VisitConfirmTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ConfirmTwoFactordefaultJSONResponse) VisitConfirmTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableTwoFactorRequestObject struct {
+	Body *DisableTwoFactorJSONRequestBody
+}
+
+type DisableTwoFactorResponseObject interface {
+	VisitDisableTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type DisableTwoFactor204Response struct {
+}
+
+func (response DisableTwoFactor204Response) VisitDisableTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DisableTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DisableTwoFactordefaultJSONResponse) VisitDisableTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesRequestObject struct {
+	Body *RegenerateRecoveryCodesJSONRequestBody
+}
+
+type RegenerateRecoveryCodesResponseObject interface {
+	VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error
+}
+
+type RegenerateRecoveryCodes200JSONResponse RecoveryCodes
+
+func (response RegenerateRecoveryCodes200JSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RegenerateRecoveryCodesdefaultJSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTwoFactorRequestObject struct {
+}
+
+type StartTwoFactorResponseObject interface {
+	VisitStartTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type StartTwoFactor201JSONResponse TwoFactorSetup
+
+func (response StartTwoFactor201JSONResponse) VisitStartTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartTwoFactordefaultJSONResponse) VisitStartTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OffboardingRequestObject struct {
 	Params OffboardingParams
 }
@@ -9501,6 +9856,45 @@ type AddTeamMemberdefaultJSONResponse struct {
 }
 
 func (response AddTeamMemberdefaultJSONResponse) VisitAddTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetOrganizationTwoFactorRequestObject struct {
+	Body *SetOrganizationTwoFactorJSONRequestBody
+}
+
+type SetOrganizationTwoFactorResponseObject interface {
+	VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type SetOrganizationTwoFactor200JSONResponse Organization
+
+func (response SetOrganizationTwoFactor200JSONResponse) VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetOrganizationTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetOrganizationTwoFactordefaultJSONResponse) VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -12017,6 +12411,21 @@ type StrictServerInterface interface {
 	// SwitchAccount Change the account this browser session works in
 	// (PUT /me/account)
 	SwitchAccount(ctx context.Context, request SwitchAccountRequestObject) (SwitchAccountResponseObject, error)
+	// GetTwoFactor Your two-factor sign-in status
+	// (GET /me/two-factor)
+	GetTwoFactor(ctx context.Context, request GetTwoFactorRequestObject) (GetTwoFactorResponseObject, error)
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/confirm)
+	ConfirmTwoFactor(ctx context.Context, request ConfirmTwoFactorRequestObject) (ConfirmTwoFactorResponseObject, error)
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/disable)
+	DisableTwoFactor(ctx context.Context, request DisableTwoFactorRequestObject) (DisableTwoFactorResponseObject, error)
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/recovery-codes)
+	RegenerateRecoveryCodes(ctx context.Context, request RegenerateRecoveryCodesRequestObject) (RegenerateRecoveryCodesResponseObject, error)
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/setup)
+	StartTwoFactor(ctx context.Context, request StartTwoFactorRequestObject) (StartTwoFactorResponseObject, error)
 	// Offboarding Keys with this name from the files a current helper has read
 	// (GET /offboarding)
 	Offboarding(ctx context.Context, request OffboardingRequestObject) (OffboardingResponseObject, error)
@@ -12065,6 +12474,9 @@ type StrictServerInterface interface {
 	// AddTeamMember Add a member of the organization to a team (owners and admins)
 	// (PUT /org/teams/{teamId}/members/{userId})
 	AddTeamMember(ctx context.Context, request AddTeamMemberRequestObject) (AddTeamMemberResponseObject, error)
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	// (PUT /org/two-factor)
+	SetOrganizationTwoFactor(ctx context.Context, request SetOrganizationTwoFactorRequestObject) (SetOrganizationTwoFactorResponseObject, error)
 	// CreateOrganization Create an organization; the caller becomes its owner (browser sessions only)
 	// (POST /orgs)
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequestObject) (CreateOrganizationResponseObject, error)
@@ -13804,6 +14216,147 @@ func (sh *strictHandler) SwitchAccount(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetTwoFactor operation middleware
+func (sh *strictHandler) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request GetTwoFactorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTwoFactor(ctx, request.(GetTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTwoFactorResponseObject); ok {
+		if err := validResponse.VisitGetTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmTwoFactor operation middleware
+func (sh *strictHandler) ConfirmTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmTwoFactorRequestObject
+
+	var body ConfirmTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmTwoFactor(ctx, request.(ConfirmTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmTwoFactorResponseObject); ok {
+		if err := validResponse.VisitConfirmTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisableTwoFactor operation middleware
+func (sh *strictHandler) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request DisableTwoFactorRequestObject
+
+	var body DisableTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisableTwoFactor(ctx, request.(DisableTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisableTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisableTwoFactorResponseObject); ok {
+		if err := validResponse.VisitDisableTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (sh *strictHandler) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var request RegenerateRecoveryCodesRequestObject
+
+	var body RegenerateRecoveryCodesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RegenerateRecoveryCodes(ctx, request.(RegenerateRecoveryCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegenerateRecoveryCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegenerateRecoveryCodesResponseObject); ok {
+		if err := validResponse.VisitRegenerateRecoveryCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartTwoFactor operation middleware
+func (sh *strictHandler) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request StartTwoFactorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartTwoFactor(ctx, request.(StartTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartTwoFactorResponseObject); ok {
+		if err := validResponse.VisitStartTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Offboarding operation middleware
 func (sh *strictHandler) Offboarding(w http.ResponseWriter, r *http.Request, params OffboardingParams) {
 	var request OffboardingRequestObject
@@ -14236,6 +14789,37 @@ func (sh *strictHandler) AddTeamMember(w http.ResponseWriter, r *http.Request, t
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AddTeamMemberResponseObject); ok {
 		if err := validResponse.VisitAddTeamMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetOrganizationTwoFactor operation middleware
+func (sh *strictHandler) SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request SetOrganizationTwoFactorRequestObject
+
+	var body SetOrganizationTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetOrganizationTwoFactor(ctx, request.(SetOrganizationTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetOrganizationTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetOrganizationTwoFactorResponseObject); ok {
+		if err := validResponse.VisitSetOrganizationTwoFactorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

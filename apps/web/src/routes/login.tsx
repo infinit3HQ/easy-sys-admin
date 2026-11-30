@@ -35,8 +35,20 @@ const errors: Record<string, string> = {
   invalid_password:
     'Use a password of 10 to 200 characters that is not your email.',
   invalid_name: 'Use a name of at most 100 characters.',
+  two_factor_expired:
+    'The sign-in took too long or was already used. Sign in again.',
   failed:
     'Sign-in failed. Try again, and check the control plane log if it keeps happening.',
+}
+
+// Errors on the two-factor code step.
+const codeErrors: Record<string, string> = {
+  bad_code:
+    'That code did not work. Use the current code from your app, or an unused recovery code.',
+  locked: 'Too many wrong codes. Wait 15 minutes and try again.',
+  rate_limited:
+    'Too many attempts from your network. Wait 15 minutes and try again.',
+  failed: 'The code could not be checked. Try again.',
 }
 
 export const Route = createFileRoute('/login')({
@@ -45,7 +57,15 @@ export const Route = createFileRoute('/login')({
     signed_out: z.coerce.string().optional(),
     return_to: z.string().optional(),
     mode: z
-      .enum(['signin', 'signup', 'forgot', 'reset', 'confirm', 'verify'])
+      .enum([
+        'signin',
+        'signup',
+        'forgot',
+        'reset',
+        'confirm',
+        'verify',
+        'two_factor',
+      ])
       .optional(),
     email: z.string().max(320).optional(),
     token: z.string().max(200).optional(),
@@ -101,6 +121,8 @@ function Login() {
   const resetting = mode === 'reset' && cfg.mail && !!token
   const confirming = mode === 'confirm' && cfg.mail && !!token
   const verify = mode === 'verify' && cfg.mail
+
+  if (mode === 'two_factor') return <CodeStep error={error} />
 
   return (
     <div className="grid min-h-dvh place-items-center px-4 py-10 sm:px-6">
@@ -424,6 +446,65 @@ function Login() {
                 </Link>
               </p>
             )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+/** The second sign-in step: a code from the authenticator app or a recovery code. */
+function CodeStep({ error }: { error?: string }) {
+  return (
+    <div className="grid min-h-dvh place-items-center px-4 py-10 sm:px-6">
+      <div className="w-full max-w-sm animate-rise">
+        <a href="/" className="mb-8 flex items-center gap-2.5">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          <span className="font-display text-2xl font-bold tracking-wide uppercase">
+            Easy Sys Admin
+          </span>
+        </a>
+        <Card>
+          <CardContent className="p-5 sm:p-6">
+            <h1 className="font-display text-4xl font-bold uppercase">
+              Enter code
+            </h1>
+            <p className="mt-2 text-sm text-ink-2">
+              Open your authenticator app and enter the 6-digit code for esa.
+              Lost your phone? Enter one of your recovery codes instead.
+            </p>
+            {error && (
+              <ErrorBanner
+                className="mt-4"
+                error={codeErrors[error] ?? codeErrors.failed}
+              />
+            )}
+            <form
+              method="post"
+              action="/auth/two-factor"
+              className="mt-6 space-y-4"
+            >
+              <Field label="Code">
+                <Input
+                  name="code"
+                  autoComplete="one-time-code"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  required
+                  autoFocus
+                  className="font-mono"
+                />
+              </Field>
+              <Button type="submit" size="lg" className="w-full">
+                Continue
+              </Button>
+            </form>
+            <form method="post" action="/auth/logout" className="mt-4">
+              <Button type="submit" variant="ghost" className="w-full">
+                Cancel and sign out
+              </Button>
+            </form>
           </CardContent>
         </Card>
       </div>

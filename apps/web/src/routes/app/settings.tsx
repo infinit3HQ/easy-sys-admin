@@ -12,6 +12,7 @@ import { api, call } from '#/lib/api'
 import { siteOrigin } from '#/lib/origin'
 import { q } from '#/lib/queries'
 import { PricingDialog } from '#/components/pricing'
+import { TwoFactorPanel } from '#/components/two-factor'
 import { Ago } from '#/components/time'
 import {
   Choice,
@@ -50,21 +51,39 @@ const scopeText: Record<Scope, string> = {
 
 function Settings() {
   const origin = siteOrigin()
+  const { data: me } = useSuspenseQuery(q.me())
+  // An organization that requires two-factor sign-in refuses everything else
+  // until the user turns it on, so show only what they can use. The
+  // two-factor panel keeps its place in both layouts, so the recovery codes
+  // it shows after setup survive the switch.
+  const blocked = me.twoFactorRequired
   return (
     <div>
       <PageHeader kicker="Account" title="Settings" />
-      <Plan />
+      {blocked ? (
+        <Notice tone="warn" title="Two-factor sign-in required">
+          {me.account.name} requires two-factor sign-in. Turn it on below to
+          keep working there, or switch to another space in the menu.
+        </Notice>
+      ) : (
+        <Plan />
+      )}
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <Tokens origin={origin} />
         <div className="min-w-0 space-y-6">
-          <SshKey />
+          <TwoFactorPanel viaToken={me.viaToken} />
+          {!blocked && <Tokens origin={origin} />}
+        </div>
+        <div className="min-w-0 space-y-6">
+          {!blocked && <SshKey />}
           <Sessions />
-          <Panel title="CLI">
-            <CopyBlock
-              className="lg:w-full"
-              value={`esa login ${origin} --token esa_…\nesa status\nesa servers show <name>\nesa runs start measure --group <group>`}
-            />
-          </Panel>
+          {!blocked && (
+            <Panel title="CLI">
+              <CopyBlock
+                className="lg:w-full"
+                value={`esa login ${origin} --token esa_…\nesa status\nesa servers show <name>\nesa runs start measure --group <group>`}
+              />
+            </Panel>
+          )}
         </div>
       </div>
     </div>

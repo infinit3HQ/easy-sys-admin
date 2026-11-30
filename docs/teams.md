@@ -50,9 +50,21 @@ Links issued before this change have the token in the path, `/invite/{token}` an
 - Caps: 20 organizations a user may own, 100 members per organization, 50 pending invites per organization, 100 extra teams per organization, 200 groups per extra team, 50 shares per group, 50 pending share links per group. `ESA_BETA_LIMITS=true` lowers the owned-organization cap to 1 (the personal space is not counted) and the server cap to 10 per account. Creating an organization, an extra team, an invite, or a share link goes through `limitRate`, 20 per minute per account for each of those actions.
 - Deleting an organization deletes everything it owns, including its extra teams, its audit log, shares of its groups, and shares it received. Only an owner can delete it, and they must type its exact name. API tokens cannot delete it. Sessions in it move to each user's personal space, or to another membership. The `esa` user stays on its servers until someone removes the helper.
 
+## Two-factor requirement
+
+An owner can turn on "Require two-factor sign-in" on the organization page (`PUT /api/v1/org/two-factor`). The rules:
+
+- Only an owner, in the web app, with a sign-in from the last 15 minutes. API tokens cannot change it.
+- The owner must have two-factor sign-in on for their own account first. Turning the requirement off has no such condition.
+- A personal space cannot require it.
+- While it is on, a member without two-factor sign-in cannot act in the organization. The API answers 403 with the code `two_factor_required` to everything there except `getMe`, `switchAccount`, and their own two-factor setup. The web app sends them to Settings to set it up. Their API tokens are refused for that organization on every call. Their personal space and other organizations are not affected.
+- A member who turns two-factor sign-in off is blocked again at once. That includes an owner, who then has to turn it on again before changing anything, including the requirement itself.
+- Owners and admins see which members have it off in the member list (`Member.twoFactor`).
+- Each change is recorded as `org.require_two_factor` with the value before and after.
+
 ## API
 
-See `packages/api/openapi.yaml`, tags `teams` and `sharing`. `Organization` has `personal`, `adminTeamName`, and `viewerTeamName`. `Group` and `Server` have `access`, `ownerTeam`, and `yourRole`. A group shared in also has `shareId`.
+See `packages/api/openapi.yaml`, tags `teams` and `sharing`. `Organization` has `personal`, `adminTeamName`, `viewerTeamName`, and `requireTwoFactor`. `Group` and `Server` have `access`, `ownerTeam`, and `yourRole`. A group shared in also has `shareId`.
 
 ## Notice assignment and plan approvals
 

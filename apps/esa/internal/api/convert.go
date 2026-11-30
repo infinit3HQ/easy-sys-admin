@@ -53,6 +53,9 @@ func toMe(me fleet.Me, a fleet.Actor) Me {
 		Accounts: mapSlice(me.Accounts, toMembership),
 		ViaToken: a.TokenID != 0,
 		Limits:   AccountLimits{MaxServers: me.MaxServers, MaxOrganizations: me.MaxOrganizations, KeptLoginTtlSeconds: int(me.KeptLoginTTL / time.Second)},
+
+		TwoFactorEnabled:  me.TwoFactorEnabled,
+		TwoFactorRequired: me.TwoFactorRequired,
 	}
 	if a.TokenID != 0 {
 		scopes := make([]Scope, 0, len(a.Scopes))

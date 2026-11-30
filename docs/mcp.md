@@ -38,6 +38,7 @@ Send `Authorization: Bearer esa_...` on every request. The endpoint checks the t
 
 - No bearer token: `401` with `{"error": {"code": "unauthorized", "message": "Send an esa API token: Authorization: Bearer esa_..."}}`.
 - An invalid, expired, or revoked token: `401` with the message `The token is invalid, expired, or revoked.`
+- A token whose organization requires two-factor sign-in, when its owner has not turned it on: `403` with the code `two_factor_required`.
 - Both carry `WWW-Authenticate: Bearer realm="esa", error="invalid_token"`.
 
 Browser session cookies do not work here. Only API tokens do. A token works in the account (space) it was created in.

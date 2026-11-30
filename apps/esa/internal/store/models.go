@@ -57,6 +57,9 @@ func Models() []any {
 		&TeamMember{},
 		&TeamGroup{},
 		&AuthEmailToken{},
+		&UserTOTP{},
+		&RecoveryCode{},
+		&PendingSignIn{},
 	}
 }
 
@@ -177,6 +180,9 @@ type Account struct {
 	WarningTimezone string `gorm:"not null;default:'UTC'"`
 	// WarningDigestAt is when the last daily warning summary was claimed.
 	WarningDigestAt *time.Time
+	// RequireTwoFactor stops members without two-factor sign-in from
+	// acting in this organization. A personal space never sets it.
+	RequireTwoFactor bool `gorm:"not null;default:false"`
 
 	PersonalUser *User `gorm:"foreignKey:PersonalOf;constraint:OnDelete:CASCADE"`
 }
@@ -231,6 +237,49 @@ type AuthEmailToken struct {
 	CreatedAt    time.Time `gorm:"not null"`
 
 	User User `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// UserTOTP is a user's authenticator app secret, sealed with the master key
+// under the context "totp:<user id>". EnabledAt is nil until the user has
+// confirmed a code; until then sign-in does not ask for one. LastStep is the
+// last time step a code was accepted for, so a code cannot be used twice.
+type UserTOTP struct {
+	UserID    int64  `gorm:"primaryKey;autoIncrement:false"`
+	SecretEnc string `gorm:"not null" json:"-"`
+	EnabledAt *time.Time
+	LastStep  int64     `gorm:"not null;default:0"`
+	CreatedAt time.Time `gorm:"not null"`
+
+	User User `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+func (UserTOTP) TableName() string { return "user_totps" }
+
+// RecoveryCode is one single-use code that stands in for an authenticator
+// app code. Only the SHA-256 of the code is stored.
+type RecoveryCode struct {
+	ID        int64  `gorm:"primaryKey"`
+	UserID    int64  `gorm:"not null;index"`
+	CodeHash  []byte `gorm:"not null;uniqueIndex" json:"-"`
+	UsedAt    *time.Time
+	CreatedAt time.Time `gorm:"not null"`
+
+	User User `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// PendingSignIn is a browser that passed the first sign-in step (password or
+// provider) and still has to enter a two-factor code. It is not a session:
+// nothing under /api accepts it. TokenHash is the SHA-256 of its cookie.
+type PendingSignIn struct {
+	TokenHash []byte    `gorm:"primaryKey"`
+	UserID    int64     `gorm:"not null;index"`
+	AccountID int64     `gorm:"not null"`
+	ReturnTo  string    `gorm:"not null;default:''"`
+	CreatedAt time.Time `gorm:"not null"`
+	ExpiresAt time.Time `gorm:"not null;index"`
+
+	User    User    `gorm:"constraint:OnDelete:CASCADE"`
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
 }
 
 // Membership is a user's role in an account.

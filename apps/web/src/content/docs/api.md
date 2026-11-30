@@ -18,6 +18,11 @@ Paths marked Public do not need a session or a token. The outbound agent sends X
 | GET | `/auth/config` | Public | How users sign in to this install |
 | GET | `/me` | Session or token | The signed-in user and their current account |
 | PUT | `/me/account` | Session or token | Change the account this browser session works in |
+| GET | `/me/two-factor` | Session or token | Your two-factor sign-in status |
+| POST | `/me/two-factor/setup` | Session or token | Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/confirm` | Session or token | Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/disable` | Session or token | Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/recovery-codes` | Session or token | Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only. |
 
 ## fleet
 
@@ -162,6 +167,7 @@ Every user has one personal space, private to them. An organization is a space w
 | GET | `/org` | Session or token | The current account |
 | PATCH | `/org` | Session or token | Rename the current account or its two built-in teams (owners and admins) |
 | DELETE | `/org` | Session or token | Delete the current organization with its servers, groups and history (owners only; not the personal space) |
+| PUT | `/org/two-factor` | Session or token | Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first. |
 | GET | `/org/members` | Session or token | Members of the current account |
 | PATCH | `/org/members/{userId}` | Session or token | Change a member's role. Owners and admins move people between admin and viewer; only owners grant or take away owner. An organization always keeps at least one owner. |
 | DELETE | `/org/members/{userId}` | Session or token | Remove a member (owners and admins; only owners remove owners), or leave the organization (your own user id). The last owner cannot leave. |

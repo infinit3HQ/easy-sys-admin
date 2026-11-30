@@ -17,6 +17,9 @@ var (
 	ErrNotFound = errors.New("fleet: not found")
 	// ErrSignInNotAllowed means the identity is not on the allowed list.
 	ErrSignInNotAllowed = errors.New("fleet: sign-in not allowed for this user")
+	// ErrTwoFactorRequired means the account requires two-factor sign-in
+	// and the user has not turned it on.
+	ErrTwoFactorRequired = errors.New("fleet: this organization requires two-factor sign-in")
 )
 
 // ValidationError is a bad input field.

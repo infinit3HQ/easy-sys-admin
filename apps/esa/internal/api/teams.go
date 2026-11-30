@@ -10,7 +10,7 @@ import (
 
 func toOrganization(o fleet.OrgView) Organization {
 	return Organization{Id: o.ID, Name: o.Name, Personal: o.Personal, Role: Role(o.Role), MemberCount: o.MemberCount,
-		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName}
+		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName, RequireTwoFactor: o.RequireTwoFactor}
 }
 
 func toMember(m fleet.MemberView) Member {
@@ -18,7 +18,7 @@ func toMember(m fleet.MemberView) Member {
 	if ids == nil {
 		ids = []int64{}
 	}
-	return Member{UserId: m.UserID, Name: m.Name, Email: m.Email, Role: Role(m.Role), JoinedAt: m.JoinedAt, You: m.You, TeamIds: ids}
+	return Member{UserId: m.UserID, Name: m.Name, Email: m.Email, Role: Role(m.Role), JoinedAt: m.JoinedAt, You: m.You, TeamIds: ids, TwoFactor: m.TwoFactor}
 }
 
 func toInvite(i fleet.InviteView) Invite {

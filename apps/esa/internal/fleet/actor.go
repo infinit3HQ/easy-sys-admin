@@ -68,6 +68,10 @@ type Actor struct {
 	// SignedInAt is when this browser session was created. Nil for tokens,
 	// tests, and scheduled work. Plan approval requires it to be recent.
 	SignedInAt *time.Time
+	// TwoFactorMissing is set when the account requires two-factor sign-in
+	// and the user has not turned it on. Such an actor may not act in the
+	// account; the API lets a browser reach only its own settings.
+	TwoFactorMissing bool
 }
 
 // System is the actor for scheduled work.
@@ -81,6 +85,9 @@ func (a Actor) hasScope(s Scope) bool {
 
 // can checks a role and a scope together.
 func (a Actor) can(min Role, s Scope) error {
+	if a.TwoFactorMissing {
+		return ErrTwoFactorRequired
+	}
 	if !a.Role.AtLeast(min) || !a.hasScope(s) {
 		return ErrForbidden
 	}

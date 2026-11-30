@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   useMutation,
   useQuery,
@@ -16,7 +16,7 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import type { Role, Schemas } from '@esa/api'
-import { api, call } from '#/lib/api'
+import { ApiError, api, call } from '#/lib/api'
 import { q } from '#/lib/queries'
 import { plural } from '#/lib/format'
 import { Ago, Until } from '#/components/time'
@@ -196,6 +196,7 @@ function OrgSpace({ org }: { org: Organization }) {
         </div>
         <div className="min-w-0 space-y-6">
           <Teams org={org} />
+          <TwoFactorRule org={org} />
           {canAct && <Invites />}
           {isOwner && <DangerZone org={org} />}
         </div>
@@ -288,6 +289,73 @@ function OrgHeader({ org }: { org: Organization }) {
         </Button>
       )}
     </PageHeader>
+  )
+}
+
+// ---- Two-factor rule -----------------------------------------------------------
+
+function TwoFactorRule({ org }: { org: Organization }) {
+  const qc = useQueryClient()
+  const { isOwner } = useRole()
+  const { data: me } = useSuspenseQuery(q.me())
+  const set = useMutation({
+    mutationFn: (required: boolean) =>
+      call(api().PUT('/org/two-factor', { body: { required } })),
+    onSuccess: async (o) => {
+      qc.setQueryData(q.org().queryKey, o)
+      await qc.invalidateQueries({ queryKey: ['members'] })
+    },
+  })
+  if (!isOwner) {
+    return org.requireTwoFactor ? (
+      <Panel title="Two-factor sign-in">
+        <p className="text-xs text-muted-foreground">
+          This organization requires two-factor sign-in of every member.
+        </p>
+      </Panel>
+    ) : null
+  }
+  const reauth =
+    set.error instanceof ApiError && set.error.code === 'reauth_required'
+      ? set.error
+      : null
+  return (
+    <Panel title="Two-factor sign-in">
+      <Toggle
+        checked={org.requireTwoFactor}
+        disabled={
+          set.isPending || (!org.requireTwoFactor && !me.twoFactorEnabled)
+        }
+        onChange={(on) => set.mutate(on)}
+        label="Require two-factor sign-in"
+        hint={
+          !org.requireTwoFactor && !me.twoFactorEnabled ? (
+            <>
+              Turn it on for your own account first, in{' '}
+              <Link to="/app/settings" className="underline underline-offset-4">
+                Settings
+              </Link>
+              .
+            </>
+          ) : (
+            'Members without it cannot see or change anything here until they turn it on, and their API tokens stop working here. Personal spaces are not affected.'
+          )
+        }
+      />
+      {reauth ? (
+        <Notice tone="warn" className="mt-3">
+          {reauth.message}{' '}
+          <a
+            href="/login?return_to=%2Fapp%2Forg"
+            className="underline underline-offset-4"
+          >
+            Sign in again
+          </a>
+        </Notice>
+      ) : (
+        <ErrorBanner error={set.error} className="mt-3" />
+      )}
+    </Panel>
   )
 }
 
@@ -387,6 +455,16 @@ function Members({ org }: { org: Organization }) {
                     </span>
                     {m.role === 'owner' && <Badge>owner</Badge>}
                     {m.you && <Badge variant="amber">you</Badge>}
+                    {canAct && !m.twoFactor && (
+                      <Badge
+                        variant="outline"
+                        className={
+                          org.requireTwoFactor ? 'text-warn' : undefined
+                        }
+                      >
+                        no two-factor
+                      </Badge>
+                    )}
                   </div>
                   <div className="truncate font-mono text-[11px] text-muted-foreground">
                     {m.name ? `${m.email} · ` : ''}joined{' '}

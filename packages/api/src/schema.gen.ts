@@ -55,6 +55,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your two-factor sign-in status */
+        get: operations["getTwoFactor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only. */
+        post: operations["startTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only. */
+        post: operations["confirmTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only. */
+        post: operations["disableTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only. */
+        post: operations["regenerateRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs": {
         parameters: {
             query?: never;
@@ -89,6 +174,23 @@ export interface paths {
         head?: never;
         /** Rename the current account or its two built-in teams (owners and admins) */
         patch: operations["updateOrganization"];
+        trace?: never;
+    };
+    "/org/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first. */
+        put: operations["setOrganizationTwoFactor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/org/members": {
@@ -1982,6 +2084,10 @@ export interface components {
             keptLoginTtlSeconds: number;
         };
         Me: {
+            /** @description The user has two-factor sign-in on. */
+            twoFactorEnabled: boolean;
+            /** @description The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required. */
+            twoFactorRequired: boolean;
             user: components["schemas"]["User"];
             account: components["schemas"]["AccountMembership"];
             accounts: components["schemas"]["AccountMembership"][];
@@ -1990,6 +2096,31 @@ export interface components {
             limits: components["schemas"]["AccountLimits"];
             /** @description The token's scopes; absent for browser sessions. */
             scopes?: components["schemas"]["Scope"][];
+        };
+        TwoFactorStatus: {
+            enabled: boolean;
+            /** Format: date-time */
+            enabledAt?: string | null;
+            /** @description A secret was made and not confirmed yet. Sign-in does not ask for a code. */
+            pending: boolean;
+            recoveryCodesLeft: number;
+        };
+        TwoFactorSetup: {
+            /** @description The secret in base32, for typing into an authenticator app. */
+            secret: string;
+            /** @description otpauth:// link with the secret, for a QR code. */
+            uri: string;
+        };
+        TwoFactorCode: {
+            /** @description A 6-digit code from the authenticator app, or a recovery code where the operation accepts one. */
+            code: string;
+        };
+        RecoveryCodes: {
+            /** @description Single-use codes. Each one stands in for an authenticator app code once. */
+            codes: string[];
+        };
+        OrganizationTwoFactorRequest: {
+            required: boolean;
         };
         SwitchAccountRequest: {
             /** Format: int64 */
@@ -2008,6 +2139,8 @@ export interface components {
             viewerTeamName?: string;
         };
         Organization: {
+            /** @description Members without two-factor sign-in cannot act in this organization. */
+            requireTwoFactor: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -2054,6 +2187,8 @@ export interface components {
             items: components["schemas"]["Team"][];
         };
         Member: {
+            /** @description The member has two-factor sign-in on. */
+            twoFactor: boolean;
             /** @description Teams (from listTeams) the member is in. */
             teamIds: number[];
             /** Format: int64 */
@@ -3739,6 +3874,121 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret and an otpauth link for a QR code. Shown once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorSetup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description Recovery codes. Shown once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description Turned off. The secret and recovery codes are deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    regenerateRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description New recovery codes. Shown once. The old ones stop working. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     createOrganization: {
         parameters: {
             query?: never;
@@ -3817,6 +4067,31 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setOrganizationTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationTwoFactorRequest"];
             };
         };
         responses: {

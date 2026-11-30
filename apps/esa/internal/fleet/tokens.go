@@ -175,5 +175,11 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string, source S
 	if scopes == nil {
 		scopes = []Scope{}
 	}
-	return Actor{UserID: t.UserID, AccountID: t.AccountID, Role: Role(m.Role), Source: source, Scopes: scopes, TokenID: t.ID}, true, nil
+	// A token of a member without two-factor sign-in is refused in an
+	// organization that requires it. The API answers two_factor_required.
+	missing, err := s.TwoFactorMissing(ctx, t.UserID, m.Account)
+	if err != nil {
+		return Actor{}, false, err
+	}
+	return Actor{UserID: t.UserID, AccountID: t.AccountID, Role: Role(m.Role), Source: source, Scopes: scopes, TokenID: t.ID, TwoFactorMissing: missing}, true, nil
 }

@@ -31,6 +31,8 @@ esa login https://esa.example.com --token esa_...
 | --------- | ---------------------- |
 | `--token` | API token (`esa_...`). |
 
+If the token's organization requires two-factor sign-in and the token's owner has not turned it on, the control plane refuses the token there with `two_factor_required`, so `esa login` fails with that message. Turn it on in the web app under Settings, then log in again. Two-factor sign-in does not change how a token is used: the CLI never asks for a code.
+
 `esa logout` deletes the saved file. It does not revoke the token. Revoke it in Settings if it may have leaked.
 
 ### Where the login is saved
@@ -295,7 +297,7 @@ esa reseal --dry-run
 esa reseal
 ```
 
-Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, saved server logins, and notification channel settings. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
+Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, saved server logins, notification channel settings, agent task payloads, and two-factor sign-in secrets. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
 
 ### esa healthcheck
 
