@@ -56,6 +56,8 @@ Docs, UI copy and commit messages use plain English: short sentences, sentence-c
 
 ## Branches and commits
 
+- Open every change against `nightly`. After it is merged there, open a second pull request from `nightly` to `main`. Do not open a feature pull request against `main`. A merge to `nightly` deploys the preview. A merge to `main` deploys production, and release tags are cut from `main` only.
+- If `main` has commits that `nightly` does not, reset `nightly` to `main` (`git push --force origin main:nightly`) so `nightly` contains every production commit. Then continue from `nightly`.
 - Name new branches with a prefix that describes the change, such as `feat/`, `fix/`, `docs/`, `chore/` or `release/`. Never use `codex/` or another coding tool's name as a prefix.
 - Keep commit messages focused on the project change. Leave out coding tool names, session details and automation metadata. Keep the required DCO sign-off.
 - When merging a pull request, use a project-focused commit title. Prefer a squash merge with a specific title and body so the commit describes the change on its own.

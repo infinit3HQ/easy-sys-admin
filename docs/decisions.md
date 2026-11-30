@@ -58,7 +58,7 @@ The Grype/Trivy comparison is complete. Grype remains optional and operator-supp
 
 ## Production and nightly build channels
 
-The owner requested both channels on Server One using the existing runner. Main publishes stable images and deploys production after checks. Nightly publishes preview images and deploys its own project, database, keys, and sign-in allow list. Both images must build before channel aliases move. Deployments pin digests rather than pulling a moving tag. The first nightly account is claimed locally before the web route is exposed. Shared-host nightly services have resource limits, but a shared Docker daemon is not a security boundary against hostile code. PRs never reach this runner. Public GHCR images and source builds remain two equal self-hosting options.
+The owner requested both channels on Server One using the existing runner. Every change merges to `nightly` first and reaches `main` only by a later promotion. If `main` has moved ahead, `nightly` is reset to `main` so the preview contains the production commits. Main publishes stable images and deploys production after checks. Nightly publishes preview images and deploys its own project, database, keys, and sign-in allow list. Both images must build before channel aliases move. Deployments pin digests rather than pulling a moving tag. The first nightly account is claimed locally before the web route is exposed. Shared-host nightly services have resource limits, but a shared Docker daemon is not a security boundary against hostile code. PRs never reach this runner. Public GHCR images and source builds remain two equal self-hosting options.
 
 ## Release signing
 
