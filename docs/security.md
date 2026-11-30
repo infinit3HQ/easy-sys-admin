@@ -13,6 +13,7 @@ This document describes how easy-sys-admin protects the control plane, the peopl
 | The account's ed25519 SSH private key                                              | `account_keys`       | `account_key:<id>`  |
 | A sudo login kept with `keepLogin`                                                 | `server_credentials` | `server_login:<id>` |
 | Notification channel configuration (URLs, tokens, webhook secrets, SMTP passwords) | `notify_channels`    | `channel:<id>`      |
+| A user's authenticator app (TOTP) secret                                           | `user_totps`         | `totp:<user id>`    |
 
 A sealed value looks like `v1:<key id>:<base64 of nonce and ciphertext>`. The key id is the first 8 hex digits of the SHA-256 of the key.
 
@@ -33,13 +34,15 @@ A row that cannot be opened is left unchanged, and the command exits with an err
 
 These are stored only as a SHA-256 hash, so a copy of the database does not reveal them:
 
-| Token          | Format and lifetime                             |
-| -------------- | ----------------------------------------------- |
-| Session cookie | 32 random bytes; 24 hours idle, 7 days at most  |
-| API token      | `esa_` and 32 random bytes; 1 to 365 days       |
-| Enroll command | `enr_` and 32 random bytes; 15 minutes, one use |
-| Team invite    | 7 days, one use (see [teams.md](teams.md))      |
-| Share link     | 7 days, one use (see [teams.md](teams.md))      |
+| Token           | Format and lifetime                             |
+| --------------- | ----------------------------------------------- |
+| Session cookie  | 32 random bytes; 24 hours idle, 7 days at most  |
+| API token       | `esa_` and 32 random bytes; 1 to 365 days       |
+| Enroll command  | `enr_` and 32 random bytes; 15 minutes, one use |
+| Team invite     | 7 days, one use (see [teams.md](teams.md))      |
+| Share link      | 7 days, one use (see [teams.md](teams.md))      |
+| Pending sign-in | 32 random bytes; 10 minutes, one use            |
+| Recovery code   | 80 random bits; one use, until replaced         |
 
 ## Sign-in
 
@@ -64,6 +67,19 @@ More rules:
 - Argon2 work runs in at most as many slots as the machine has CPUs. A sign-in that waits more than 5 seconds for a slot gets a "busy" answer instead of piling up memory.
 - After sign-in, the `return_to` target must be a same-site path. Anything else redirects to `/app`.
 
+### Two-factor sign-in
+
+A user can add an authenticator app under Settings > Two-factor sign-in (`apps/esa/internal/fleet/twofactor.go`, codes in `apps/esa/internal/totp`). It follows RFC 6238: HMAC-SHA-1, 6 digits, a 30 second step, and the step before and after the current one are accepted.
+
+- Setup makes a 160-bit secret and returns it once, as text and as an `otpauth://` link the web app draws as a QR code. The secret is sealed with `ESA_MASTER_KEY` under `totp:<user id>` and is never logged or audited. It is not active until the user types a valid code from it.
+- Turning it on issues 10 recovery codes (80 random bits each, shown once). The database keeps only their SHA-256. Each one works once in place of an app code.
+- The last accepted time step is stored. A code for that step or an earlier one is refused, so a code seen over someone's shoulder cannot be used again.
+- With two-factor sign-in on, a correct password or a provider sign-in does not create a session. It creates a pending sign-in: a separate cookie (`__Host-esa_pending` on https, otherwise `esa_pending`) for 10 minutes, whose token is stored as a hash in `pending_sign_ins`. Nothing under `/api` accepts it. The browser goes to `/login?mode=two_factor` and posts the code to `/auth/two-factor`. A correct app code or recovery code deletes the pending sign-in and starts a normal session. Signing out from that page deletes it too.
+- Code attempts are counted in `sign_in_hits` before the code is checked, under a lock on the user. A wrong code from one address locks that user and address after 5 in 15 minutes, and the user from any address after 10. One address gets 30 wrong codes in 15 minutes across all users. A correct code clears the user's counters but not the address budget. Someone who knows the password can therefore lock the real user out of the code step for up to 15 minutes.
+- Setting up, turning off, and new recovery codes need a person in the web app who signed in within the last 15 minutes, the same rule as plan approvals. Turning off and new recovery codes also need a current app code or an unused recovery code, and count against the same limits. API tokens cannot change any of this.
+- Dev sign-in (`ESA_AUTH_MODE=dev`) never asks for a code.
+- There is no reset by an administrator. A user who loses both the app and the recovery codes needs the operator to delete their row from `user_totps` (and `recovery_codes`) in the database.
+
 ## Sessions
 
 Sessions are in `apps/esa/internal/auth/sessions.go`.
@@ -73,7 +89,9 @@ Sessions are in `apps/esa/internal/auth/sessions.go`.
 - Each sign-in creates a new token. Any session the request already carried is deleted first, so a token planted before sign-in is never upgraded.
 - Sign out ends the current session. "Sign out everywhere" (`/auth/logout-all`) deletes every session of the user. A password reset on an account that already had a password also ends every session and revokes every API token of the user (adding a first password to a provider account does neither), so tokens made during a takeover do not outlive the recovery.
 - If the user is removed from the session's account, the session moves to another account they belong to, or ends if there is none.
-- The hourly sessions job deletes expired and idle sessions.
+- The hourly sessions job deletes expired and idle sessions, and expired pending sign-ins.
+- A pending sign-in (two-factor sign-in, above) is not a session. The session starts only after the code, so its age, used by the 15 minute rule for approvals and two-factor changes, counts from then.
+- In an organization that requires two-factor sign-in, a session of a member who has not turned it on can only read `getMe`, switch to another space, and set up two-factor sign-in. Everything else answers 403 `two_factor_required`. See [teams.md](teams.md#two-factor-requirement).
 
 ## API tokens
 
@@ -92,6 +110,8 @@ API tokens are for the CLI and MCP clients (`apps/esa/internal/fleet/tokens.go`)
 - Scopes apply on top of the user's role, and the role is read at each request. Demoting or removing a member limits or disables their tokens at once. Browser sessions are limited by role only.
 - A viewer in a team can grant `logs:read` and `actions` because the team makes them admin of some groups. The token still works only where their role on the group allows it, checked at each request. Removing them from the team ends that at once.
 - A token cannot list, create, or revoke tokens, and cannot create or accept invites or share links.
+- A token cannot set up or turn off two-factor sign-in, make recovery codes, or change an organization's two-factor requirement.
+- A token whose owner has not turned on two-factor sign-in is refused with 403 `two_factor_required` in an organization that requires it, for every call. It keeps working again once the owner turns it on.
 - Revoked and expired tokens get 401.
 
 ## MCP
@@ -163,6 +183,9 @@ The proxy also strips headers a client must not set (`x-real-ip`, `forwarded`, `
 | Password sign-in, per email                                                                                                                                                       | 100 failures per 15 minutes                | same                                                     |
 | Password sign-in, per client address                                                                                                                                              | 30 failures per 15 minutes                 | same                                                     |
 | Password sign-in, whole install                                                                                                                                                   | 1000 failures per 15 minutes               | same                                                     |
+| Two-factor code, per user and client address                                                                                                                                      | 5 failures per 15 minutes                  | shared rows in PostgreSQL (`sign_in_hits`)               |
+| Two-factor code, per user                                                                                                                                                         | 10 failures per 15 minutes                 | same                                                     |
+| Two-factor code, per client address                                                                                                                                               | 30 failures per 15 minutes                 | same                                                     |
 | Password sign-up, per client address                                                                                                                                              | 10 attempts per hour, successful or not    | shared rows in PostgreSQL (`sign_in_hits`)               |
 | Confirmation or reset mail, per address                                                                                                                                           | 3 an hour, including sends that fail       | same                                                     |
 | Confirmation or reset mail, per client address                                                                                                                                    | 10 an hour                                 | same                                                     |
@@ -266,7 +289,7 @@ Recorded actions include:
 
 | Area                 | Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in and accounts | `auth.sign_in`, `auth.sign_up`, `account.create`, `session.switch_account`, `org.create`, `org.rename`, `org.rename_team`, `org.delete`                                                                                                                                                                                                                                                                                                                                                     |
+| Sign-in and accounts | `auth.sign_in`, `auth.sign_up`, `auth.totp_setup`, `auth.totp_enable`, `auth.totp_disable`, `auth.totp_verify`, `auth.totp_failed`, `auth.recovery_codes_regenerate`, `org.require_two_factor`, `account.create`, `session.switch_account`, `org.create`, `org.rename`, `org.rename_team`, `org.delete`                                                                                                                                                                                     |
 | Servers              | `server.probe`, `server.add`, `server.enroll_start`, `server.enroll_token`, `server.enroll_complete`, `server.update`, `server.delete`, `server.reinstall_helper`, `server.accept_host_key`, `server.host_key_mismatch`, `server.read_logs`, `server.exposure`                                                                                                                                                                                                                              |
 | Operations           | `run.start`, `service.<action>`, `container.<action>`, `container.update`, `plan.propose`, `plan.approve`, `plan.reject`, `plan.execute`, `plan.invalidate`, `plan.cancel`                                                                                                                                                                                                                                                                                                                  |
 | Settings             | `group.*`, `alert_rule.update`, `channel.*`, `cert.add`, `cert.delete`, `token.create`, `token.revoke`, `digest.sent`, `incident.acknowledge`, `incident.snooze`, `incident.accept`, `routing.update`, `delivery.retry`, `identity.save`, `run.gate`, `key.label`, `key.baseline`, `access.baseline`, `key.exception`, `key.exception.delete`, `maintenance.create`, `maintenance.delete`, `dataset.create`, `dataset.delete`, `recovery.submit`, `vuln.exception`, `vuln.exception.delete` |
@@ -318,6 +341,8 @@ These items came out of a review of the code and the deploy pipeline. Each has a
 - **Reboot runs.** A `reboot` run does not need an approved plan, even on a group that requires one for `clean` and `update`.
 - **Image checks.** A viewer, or a token with only `read`, can ask a server in their own space to check its container images against the registries.
 - **Access logs.** Invite and share links carry their token in the path. If your reverse proxy writes access logs, they contain those tokens until the links are used or expire.
+- **Two-factor sign-in and older control planes.** An older control plane that shares the database during a rolling deploy does not know about two-factor sign-in. It signs users in without asking for a code and does not enforce an organization's requirement. Do not run old and new versions side by side for long.
+- **Two-factor lockout.** Someone who knows a user's password can use up that user's code attempts and keep them out of the code step for up to 15 minutes.
 - **OIDC providers.** esa links a provider sign-in to an existing account by a verified email address. It trusts the provider's `email_verified` claim, so use only providers that verify addresses.
 - **Agent credential lifetime.** An agent credential lasts a year and is a bearer token until rotated.
 - **Debian `staff` group.** On Debian-family hosts members of `staff` can write `/usr/local/lib`, where the helper lives. They are already close to root on such hosts.

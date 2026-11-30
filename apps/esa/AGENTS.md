@@ -8,7 +8,7 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 - `cmd/esa-helper`: entry point for the helper. Parses flags, maps actions to `hostops`, prints one envelope. `dispatch.go` is the SSH forced command.
 - `internal/api`: serves `/api/v1`. `Handlers` implements the generated `StrictServerInterface` on top of `fleet`. `api.gen.go` is generated.
 - `internal/apiclient`: typed API client for the CLI. `client.gen.go` is generated.
-- `internal/auth`: password, OIDC, and dev sign-in, sessions, bearer tokens, rate limiter. Turns requests into `fleet.Actor`.
+- `internal/auth`: password, OIDC, and dev sign-in, the two-factor code step, sessions, bearer tokens, rate limiter. Turns requests into `fleet.Actor`.
 - `internal/cli`: the cobra command tree: `serve`, `healthcheck`, `login`, `logout`, `status`, `servers`, `groups`, `runs`, `alerts`.
 - `internal/config`: reads and validates `ESA_*` environment variables.
 - `internal/crypto`: AES-256-GCM for secrets at rest, keyed by `ESA_MASTER_KEY`, with key rotation.
@@ -20,6 +20,7 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 - `internal/password`: argon2id hashing.
 - `internal/remote`: SSH to managed servers with a pinned host key, helper install, connection pool.
 - `internal/server`: wires store, fleet, auth, API, and background jobs behind one HTTP server.
+- `internal/totp`: RFC 6238 one-time codes for two-factor sign-in.
 - `internal/store`: PostgreSQL through GORM. Models, migrations, queries. Only `fleet` and `auth` use it.
 - `internal/version`: version and commit, set with `-ldflags`.
 

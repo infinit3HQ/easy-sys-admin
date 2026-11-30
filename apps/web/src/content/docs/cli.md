@@ -24,6 +24,8 @@ esa login https://easysysadmin.app --token esa_...
 
 `esa login` adds `https://` when you omit the scheme. Plain `http` is refused unless the host is `localhost` or `127.0.0.1`. A path on the URL is dropped. The token comes from `--token` or, if that is empty, from `ESA_TOKEN`. The command calls `GET /api/v1/me`, then saves the URL and the token.
 
+If the organization requires two-factor sign-in and you have not turned it on, the control plane refuses your token there and `esa login` fails with `two_factor_required`. Turn it on under Settings, then log in again. The CLI never asks for a code.
+
 `esa logout` deletes the saved file. It does not revoke the token. Revoke it under Settings if it may have leaked.
 
 The file is `$XDG_CONFIG_HOME/esa/config.json` when that variable is set, and `~/.config/esa/config.json` otherwise. macOS uses the same path. The directory is mode `0700` and the file is mode `0600`.
