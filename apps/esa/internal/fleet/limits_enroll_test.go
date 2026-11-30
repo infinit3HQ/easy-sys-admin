@@ -28,7 +28,7 @@ func fakeBin(t *testing.T, body string) string {
 	return dir
 }
 
-func runScript(t *testing.T, script, bin string) (string, error) {
+func runScript(t *testing.T, script, bin string, env ...string) (string, error) {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -39,7 +39,8 @@ func runScript(t *testing.T, script, bin string) (string, error) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(sh, f)
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "ESA_TEST_DIR="+bin)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "ESA_TEST_DIR="+bin, "ESA_HELPER_SHA256=")
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -79,6 +80,36 @@ func TestEnrollScriptChecksHelper(t *testing.T) {
 	out, err = runScript(t, script, fakeBin(t, "helper"))
 	if _, statErr := os.Stat(marker); statErr != nil {
 		t.Fatalf("matching helper was not installed: err=%v out=%s", err, out)
+	}
+}
+
+func TestEnrollScriptHonoursPinnedHash(t *testing.T) {
+	good := sha256.Sum256([]byte("helper"))
+	sum := hex.EncodeToString(good[:])
+	sums := map[string]string{"amd64": sum, "arm64": ""}
+	for _, tc := range []struct {
+		name, pin string
+		installs  bool
+	}{
+		{"other pin", strings.Repeat("0", 64), false},
+		{"matching pin", sum, true},
+		{"matching pin in capitals", strings.ToUpper(sum), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "installed")
+			script := enrollScript("https://esa.example.com/enroll/enr_x", "echo ran > '"+marker+"'\n", sums)
+			out, err := runScript(t, script, fakeBin(t, "helper"), "ESA_HELPER_SHA256="+tc.pin)
+			_, statErr := os.Stat(marker)
+			if tc.installs {
+				if statErr != nil || !strings.Contains(out, "helper sha256 "+sum) {
+					t.Fatalf("pinned helper was not installed: err=%v out=%s", err, out)
+				}
+				return
+			}
+			if statErr == nil || err == nil || !strings.Contains(out, "does not match ESA_HELPER_SHA256") {
+				t.Fatalf("installed despite a different pin: err=%v out=%s", err, out)
+			}
+		})
 	}
 }
 

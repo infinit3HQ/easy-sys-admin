@@ -194,6 +194,8 @@ APT upgrade logs now report systemd services that need a restart when needrestar
 
 Stable GitHub releases use a version tag on a verified `main` revision. The release workflow publishes matching versioned GHCR tags and records both digests in the release notes.
 
+Releases attach the `esa`, `esa-helper` and `esa-agent` binaries for amd64 and arm64, the outbound installer, and `SHA256SUMS`, copied from the control plane image by digest. Each file has a Sigstore bundle, and both image digests are signed, with cosign keyless signing in a job that is the only one with `id-token: write`. The publish job checks every bundle before it creates the release. The enroll script takes `ESA_HELPER_SHA256` to pin a helper hash from a verified release. The workflow has not run yet, so no published release has been verified with these commands; the script was run locally with stand-ins for docker, cosign and gh. See [deployment.md](deployment.md#verify-a-release).
+
 Scan imports preserve each installed version and image when merging advisory aliases. Automatic scans record attempts separately from coverage and scan the least recently attempted eligible servers first. An inventory error records an unknown check and only stops maintenance if that check is blocking. Queued notifications preserve whether an alert resolved.
 
 Outbound enrollment and credential changes link to sign-in when a session is too old. A successful sign-in returns to the appropriate form for the admin to retry.

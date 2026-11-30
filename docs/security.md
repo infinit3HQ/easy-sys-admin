@@ -368,6 +368,20 @@ Each entry has `id`, `accountId`, `userId`, `action`, `target`, `source`, `creat
 
 Delivery runs in the background every 30 seconds and never holds up an audit write. Each destination keeps a cursor, the newest row id it accepted, and resumes after it. A new destination starts with the oldest row still kept. Rows of one account get their ids under the chain head lock, so a row cannot commit behind the cursor. Rows written without a hash by an older process during an upgrade can be. Delivery is at least once: the cursor moves only after a batch was accepted, so a crash or a timeout can send a batch again, and receivers should de-duplicate on `id`. One process at a time holds a destination for 2 minutes, renewed after each batch, and a second process skips it. After a failure the next try waits 30 seconds, doubling each time up to an hour. The settings page shows the last delivery, rows waiting, and the last error as a short category. The full error goes to the control plane log only. Turning a destination off and on again retries at once. The address policy below applies to every dial, and a literal address it refuses is rejected when the destination is added.
 
+## Release signing
+
+Each GitHub release attaches the `esa`, `esa-helper` and `esa-agent` binaries for amd64 and arm64, the outbound installer, and `SHA256SUMS`. The release workflow signs every file, and both image digests, with cosign keyless signing. The signing certificate is issued by Sigstore's Fulcio to the GitHub OIDC identity `https://github.com/infinit3HQ/easy-sys-admin/.github/workflows/release.yml@refs/heads/main`, and each signature is logged in Rekor. There is no long-lived signing key to steal. [deployment.md](deployment.md#verify-a-release) has the verification commands.
+
+What it protects against: a file or image that was changed after the release workflow signed it, for example on a mirror, a cache, a registry, or on its way to you. A signature made by anything other than this workflow on `main` in this repository fails the identity check.
+
+What it does not protect against:
+
+- A control plane that is already compromised. The enroll script and the helper both come from the control plane, so it can serve its own script that skips every check. A server cannot detect this on its own. An operator can, by verifying the helper on a workstation, saving and reading the enroll script, and pinning the hash with `ESA_HELPER_SHA256` ([server-helper.md](server-helper.md#checking-the-helper-against-a-signed-release)).
+- A change that was merged to `main`, or a compromised release workflow run. The signature shows where a file was built, not that its code is safe.
+- Builds that were never released. Images for `stable`, `latest`, nightly, and unreleased `sha-` tags are not signed, and a control plane built from source serves helpers that match no release.
+
+The control plane does not verify bundles itself.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for a security problem. Open a private security advisory on the GitHub repository instead (the Security tab, then "Report a vulnerability"). Include what you found, how to reproduce it, and which version or commit you tested.
@@ -398,7 +412,7 @@ These items came out of a review of the code and the deploy pipeline. Each has a
 - **Outbound addresses.** A public address that belongs to the machine running esa is refused unless private networks are allowed, with a message that says so. In the Docker deploy the container does not hold the host's public address, so this applies to an esa that runs directly on the host. Errors no longer name the address a host name resolved to, and a failed install reports a category such as "connection refused" for network failures.
 - **Large uploads.** `/api/v1/agent/result` and the scan import need credentials on the request before any body is read. A body up to 1 MiB, which covers normal agent results, is read without waiting. A larger one holds one of 8 slots, 2 per client (an IPv6 client counts by its /64), until its request is done, and a read that takes over 30 seconds is cut off. The credentials are not checked until the body is read, so many clients can still crowd out large uploads.
 - **Server helper.** `container-update` refuses a compose project that someone who cannot act as root could change; [server-helper.md](server-helper.md) lists what is checked. The `authorized_keys` audit reads inside each user's home only, so a `~/.ssh` link that leads outside the home is reported as a gap and not followed. The SSH installer checks the helper's SHA-256 on the root-owned copy and runs the install script from a root-owned copy it has hashed, so neither can be swapped after it was uploaded.
-- **Outbound agent.** Commands are signed and pinned, and the agent refuses an id it has already run or passed, also after a restart (see [outbound-agent.md](outbound-agent.md)). Results are not signed. The installer can pin the helper and agent hashes, and the release notes list them.
+- **Outbound agent.** Commands are signed and pinned, and the agent refuses an id it has already run or passed, also after a restart (see [outbound-agent.md](outbound-agent.md)). Results are not signed. The installer can pin the helper and agent hashes, and the release notes list them. Releases sign the installer, the binaries, and their hashes ([Release signing](#release-signing)).
 - **MCP.** `get_access_report` and `get_offboarding_report` leave out `authorized_keys` comments for a token that can start runs (no test; the web app has no unit tests).
 - **Deploy** (no test). The control plane and web containers drop all capabilities, set `no-new-privileges`, and have a memory and process limit. Database dumps can be encrypted to an `age` public key and only the newest `ESA_BACKUP_KEEP` are kept.
 
