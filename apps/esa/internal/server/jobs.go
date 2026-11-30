@@ -12,6 +12,7 @@ import (
 
 // startJobs launches the control plane's background loops.
 //
+//	every 30 s     send new audit rows to audit export destinations
 //	every minute   poll servers, resume a run whose worker is gone, start due scheduled runs
 //	every hour     roll up metrics, delete expired sessions, send the Monday summary
 //	every 12 hours check TLS certificates
@@ -21,6 +22,7 @@ func startJobs(ctx context.Context, fl *fleet.Service, sessions *auth.Sessions, 
 	go every(ctx, log, "poll", time.Minute, 5*time.Second, fl.PollAll)
 	go every(ctx, log, "resume", time.Minute, 20*time.Second, fl.ResumeRuns)
 	go every(ctx, log, "deliver", time.Minute, 10*time.Second, fl.DrainDeliveries)
+	go every(ctx, log, "audit export", 30*time.Second, 25*time.Second, fl.DeliverAuditExports)
 	go every(ctx, log, "schedule", time.Minute, 15*time.Second, fl.Tick)
 	go every(ctx, log, "rollup", time.Hour, 2*time.Minute, fl.Rollup)
 	go every(ctx, log, "sessions", time.Hour, time.Minute, sessions.CleanupExpired)

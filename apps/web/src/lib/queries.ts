@@ -277,6 +277,12 @@ export const q = {
       queryFn: () =>
         call(api().GET('/activity', { params: { query: { limit: 200 } } })),
     }),
+  auditSinks: () =>
+    queryOptions({
+      queryKey: ['audit-sinks'],
+      queryFn: () => call(api().GET('/audit-sinks')),
+      refetchInterval: 30_000,
+    }),
   sshKey: () =>
     queryOptions({
       queryKey: ['ssh-key'],

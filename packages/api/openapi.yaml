@@ -2076,6 +2076,63 @@ paths:
               schema: { $ref: '#/components/schemas/ActivityVerification' }
         default: { $ref: '#/components/responses/Error' }
 
+  /audit-sinks:
+    get:
+      operationId: listAuditSinks
+      summary: Audit export destinations of the account (owners)
+      tags: [settings]
+      responses:
+        '200':
+          description: Destinations. Secrets are never returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditSinkList' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createAuditSink
+      summary: Add an audit export destination (owners)
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAuditSinkRequest' }
+      responses:
+        '201':
+          description: The new destination. A webhook's signing secret is in this response only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditSinkResult' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /audit-sinks/{sinkId}:
+    parameters:
+      - $ref: '#/components/parameters/AuditSinkId'
+    patch:
+      operationId: updateAuditSink
+      summary: Rename, turn on or off, or replace the signing secret of a destination (owners)
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAuditSinkRequest' }
+      responses:
+        '200':
+          description: The destination. secret is set only when rotateSecret was true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditSinkResult' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAuditSink
+      summary: Delete an audit export destination (owners)
+      tags: [settings]
+      responses:
+        '204':
+          description: Deleted
+        default: { $ref: '#/components/responses/Error' }
+
   /settings/ssh-key:
     get:
       operationId: getSSHKey
@@ -2147,6 +2204,11 @@ components:
       schema: { type: integer, format: int64 }
     ChannelId:
       name: channelId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    AuditSinkId:
+      name: sinkId
       in: path
       required: true
       schema: { type: integer, format: int64 }
@@ -4177,6 +4239,58 @@ components:
           type: string
           enum: [hash, link, head]
           description: 'hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.'
+
+    AuditSinkKind:
+      type: string
+      enum: [webhook, syslog]
+      description: 'webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.'
+
+    AuditSink:
+      type: object
+      required: [id, name, kind, enabled, target, deliveredId, pending, lastError, failures, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/AuditSinkKind' }
+        enabled: { type: boolean }
+        target: { type: string, description: 'A safe description: the webhook host, or the syslog host and port.' }
+        deliveredId: { type: integer, format: int64, description: The newest audit row id delivered. Delivery resumes after it. }
+        pending: { type: integer, format: int64, description: Audit rows of the account not delivered yet. }
+        lastDeliveredAt: { type: string, format: date-time, nullable: true }
+        lastError: { type: string, description: Empty after a delivery that worked. }
+        failures: { type: integer, description: Failed attempts in a row. }
+        nextAttemptAt: { type: string, format: date-time, nullable: true, description: 'After a failure, the next try waits until this time.' }
+        createdAt: { type: string, format: date-time }
+
+    AuditSinkList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditSink' } }
+
+    AuditSinkResult:
+      type: object
+      required: [sink]
+      properties:
+        sink: { $ref: '#/components/schemas/AuditSink' }
+        secret: { type: string, description: 'The webhook signing secret. Returned once, when created or replaced. esa stores it sealed.' }
+
+    CreateAuditSinkRequest:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/AuditSinkKind' }
+        url: { type: string, maxLength: 2000, description: 'webhook: the https URL to POST to.' }
+        host: { type: string, maxLength: 253, description: 'syslog: the host name or address.' }
+        port: { type: integer, minimum: 1, maximum: 65535, description: 'syslog: the TLS port. Default 6514.' }
+
+    UpdateAuditSinkRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        enabled: { type: boolean }
+        rotateSecret: { type: boolean, description: 'webhook: replace the signing secret. The new one is returned once.' }
 
     SSHKey:
       type: object

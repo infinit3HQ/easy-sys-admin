@@ -13,6 +13,7 @@ This document describes how easy-sys-admin protects the control plane, the peopl
 | The account's ed25519 SSH private key                                              | `account_keys`       | `account_key:<id>`  |
 | A sudo login kept with `keepLogin`                                                 | `server_credentials` | `server_login:<id>` |
 | Notification channel configuration (URLs, tokens, webhook secrets, SMTP passwords) | `notify_channels`    | `channel:<id>`      |
+| Audit export destination (webhook URL and signing secret, or syslog host and port) | `audit_sinks`        | `audit_sink:<id>`   |
 
 A sealed value looks like `v1:<key id>:<base64 of nonce and ciphertext>`. The key id is the first 8 hex digits of the SHA-256 of the key.
 
@@ -129,7 +130,7 @@ The tools a client sees depend on the token's scopes:
 
 ## Outbound connections
 
-`apps/esa/internal/netguard` decides which addresses esa may connect to on a user's behalf. It covers SSH to servers (including host key probes and the enroll host key check), certificate checks, and every notification channel, HTTP and SMTP alike. The check runs inside the dialer after DNS resolution, for every address actually dialled, so a name that resolves or later rebinds to a blocked address is refused.
+`apps/esa/internal/netguard` decides which addresses esa may connect to on a user's behalf. It covers SSH to servers (including host key probes and the enroll host key check), certificate checks, every notification channel, HTTP and SMTP alike, and audit export destinations. The check runs inside the dialer after DNS resolution, for every address actually dialled, so a name that resolves or later rebinds to a blocked address is refused.
 
 | Addresses                                                                                                                                                                              | Policy                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
@@ -178,18 +179,19 @@ Two more limits protect the servers and the control plane:
 
 ### Caps
 
-| Item                              | Cap                                                                                   | Source                  |
-| --------------------------------- | ------------------------------------------------------------------------------------- | ----------------------- |
-| Servers per account               | 500 by default, set by `ESA_MAX_SERVERS_PER_ACCOUNT`. 10 when `ESA_BETA_LIMITS` is on | `fleet/limits_state.go` |
-| Certificates per account          | 200                                                                                   | same                    |
-| Notification channels per account | 25                                                                                    | same                    |
-| Organizations a user may own      | 20, or 1 when `ESA_BETA_LIMITS` is on. The personal space is not counted              | `fleet/teams.go`        |
-| Members per organization          | 100                                                                                   | same                    |
-| Pending invites per organization  | 50                                                                                    | same                    |
-| Extra teams per organization      | 100                                                                                   | `fleet/orgteams.go`     |
-| Groups per extra team             | 200                                                                                   | same                    |
-| Shares per group                  | 50                                                                                    | `fleet/sharing.go`      |
-| Pending share links per group     | 50                                                                                    | same                    |
+| Item                                  | Cap                                                                                   | Source                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------- |
+| Servers per account                   | 500 by default, set by `ESA_MAX_SERVERS_PER_ACCOUNT`. 10 when `ESA_BETA_LIMITS` is on | `fleet/limits_state.go` |
+| Certificates per account              | 200                                                                                   | same                    |
+| Notification channels per account     | 25                                                                                    | same                    |
+| Audit export destinations per account | 5                                                                                     | `fleet/audit_export.go` |
+| Organizations a user may own          | 20, or 1 when `ESA_BETA_LIMITS` is on. The personal space is not counted              | `fleet/teams.go`        |
+| Members per organization              | 100                                                                                   | same                    |
+| Pending invites per organization      | 50                                                                                    | same                    |
+| Extra teams per organization          | 100                                                                                   | `fleet/orgteams.go`     |
+| Groups per extra team                 | 200                                                                                   | same                    |
+| Shares per group                      | 50                                                                                    | `fleet/sharing.go`      |
+| Pending share links per group         | 50                                                                                    | same                    |
 
 ## Security headers
 
@@ -295,6 +297,17 @@ canonical = ["esa-audit-v1", id, account_id, user_id or null, action, target, so
 Owners can check the chain on the Activity page ("Check the chain") or with `GET /api/v1/activity/verify`. The check reads one snapshot, walks every chained row in id order, recomputes each hash, and compares the newest row with the chain head. It returns how many rows matched and the first row that does not, with a reason: `hash` (the row was edited), `link` (a row before it was deleted or rewritten), or `head` (the newest rows are missing). When retention has removed every chained row, the head is old enough to have been pruned and the check passes. It also counts rows without a hash after the chain started. An older control plane process writes those during an upgrade; otherwise someone added them to the database directly. The check is limited to 20 runs a minute per account.
 
 What this does not do: someone with write access to the database can rewrite the whole chain from any row onward, including the head, and the check will pass. Deleting the oldest rows looks the same as retention. An audit export keeps a copy outside esa that the database cannot change, so it can prove what was there.
+
+### Audit export
+
+Owners can send every audit row of their space to up to 5 destinations outside esa (Settings, "Audit export", or `/api/v1/audit-sinks`). Adding, changing, and deleting one writes `audit_sink.create`, `audit_sink.update`, and `audit_sink.delete`. Admins and viewers cannot list or change them. A destination's configuration is sealed (see above) and covered by `esa reseal`. The API shows only the webhook host or the syslog host and port.
+
+- **Signed webhook.** An `https` URL without a user name or password. esa POSTs `{"source": "easy-sys-admin", "accountId": ..., "entries": [...]}` with up to 100 entries. esa generates the signing secret, returns it once when the destination is added or when an owner asks for a new one, and stores it sealed. Each request has `X-Esa-Timestamp` (Unix seconds) and `X-Esa-Signature: sha256=<hex>`, the HMAC-SHA256 of the timestamp, a `.`, and the raw body. A receiver should check the signature and refuse a timestamp more than a few minutes old, which stops a captured request being replayed later. Redirects are not followed. Any status of 300 or more counts as a failure.
+- **Syslog.** RFC 5424 over TCP with TLS 1.2 or later, checked against the system's trusted roots, port 6514 by default. There is no plain TCP option, because audit rows would cross the network unprotected. Each entry is one message with octet-counted framing (RFC 6587): facility 13 (log audit), severity 6, the action as MSGID, the public URL's host as HOSTNAME, and the entry as JSON after a UTF-8 BOM. A batch is one connection, closed with a TLS close_notify. Syslog has no acknowledgement, so a batch counts as delivered once it was written.
+
+Each entry has `id`, `accountId`, `userId`, `action`, `target`, `source`, `createdAt`, `detail`, `prevHash`, `hash`, and `hashVersion`: the fields the hash covers, in the format it uses, so a receiver can recompute every hash and check each `prevHash` against the entry before it. Rows from before the chain have `hash` null. User names are not exported, only ids.
+
+Delivery runs in the background every 30 seconds and never holds up an audit write. Each destination keeps a cursor, the newest row id it accepted, and resumes after it. A new destination starts with the oldest row still kept. Rows of one account get their ids under the chain head lock, so a row cannot commit behind the cursor. Rows written without a hash by an older process during an upgrade can be. Delivery is at least once: the cursor moves only after a batch was accepted, so a crash or a timeout can send a batch again, and receivers should de-duplicate on `id`. One process at a time holds a destination for 2 minutes, renewed after each batch, and a second process skips it. After a failure the next try waits 30 seconds, doubling each time up to an hour. The settings page shows the last delivery, rows waiting, and the last error as a short category. The full error goes to the control plane log only. Turning a destination off and on again retries at once. The address policy below applies to every dial, and a literal address it refuses is rejected when the destination is added.
 
 ## Reporting a vulnerability
 

@@ -139,27 +139,45 @@ func (e AlertRuleKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditSinkKind.
+const (
+	AuditSinkKindSyslog  AuditSinkKind = "syslog"
+	AuditSinkKindWebhook AuditSinkKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkKind enum.
+func (e AuditSinkKind) Valid() bool {
+	switch e {
+	case AuditSinkKindSyslog:
+		return true
+	case AuditSinkKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelKind.
 const (
-	Discord ChannelKind = "discord"
-	Email   ChannelKind = "email"
-	Ntfy    ChannelKind = "ntfy"
-	Slack   ChannelKind = "slack"
-	Webhook ChannelKind = "webhook"
+	ChannelKindDiscord ChannelKind = "discord"
+	ChannelKindEmail   ChannelKind = "email"
+	ChannelKindNtfy    ChannelKind = "ntfy"
+	ChannelKindSlack   ChannelKind = "slack"
+	ChannelKindWebhook ChannelKind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the ChannelKind enum.
 func (e ChannelKind) Valid() bool {
 	switch e {
-	case Discord:
+	case ChannelKindDiscord:
 		return true
-	case Email:
+	case ChannelKindEmail:
 		return true
-	case Ntfy:
+	case ChannelKindNtfy:
 		return true
-	case Slack:
+	case ChannelKindSlack:
 		return true
-	case Webhook:
+	case ChannelKindWebhook:
 		return true
 	default:
 		return false
@@ -1159,6 +1177,51 @@ type AlertRuleList struct {
 	Items []AlertRule `json:"items"`
 }
 
+// AuditSink defines model for AuditSink.
+type AuditSink struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DeliveredId The newest audit row id delivered. Delivery resumes after it.
+	DeliveredId int64 `json:"deliveredId"`
+	Enabled     bool  `json:"enabled"`
+
+	// Failures Failed attempts in a row.
+	Failures int   `json:"failures"`
+	Id       int64 `json:"id"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind            AuditSinkKind `json:"kind"`
+	LastDeliveredAt *time.Time    `json:"lastDeliveredAt,omitempty"`
+
+	// LastError Empty after a delivery that worked.
+	LastError string `json:"lastError"`
+	Name      string `json:"name"`
+
+	// NextAttemptAt After a failure, the next try waits until this time.
+	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty"`
+
+	// Pending Audit rows of the account not delivered yet.
+	Pending int64 `json:"pending"`
+
+	// Target A safe description: the webhook host, or the syslog host and port.
+	Target string `json:"target"`
+}
+
+// AuditSinkKind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+type AuditSinkKind string
+
+// AuditSinkList defines model for AuditSinkList.
+type AuditSinkList struct {
+	Items []AuditSink `json:"items"`
+}
+
+// AuditSinkResult defines model for AuditSinkResult.
+type AuditSinkResult struct {
+	// Secret The webhook signing secret. Returned once, when created or replaced. esa stores it sealed.
+	Secret *string   `json:"secret,omitempty"`
+	Sink   AuditSink `json:"sink"`
+}
+
 // AuthConfig defines model for AuthConfig.
 type AuthConfig struct {
 	// Dev Local-only dev login without an identity provider.
@@ -1291,6 +1354,22 @@ type ContainerActionRequest struct {
 // ContainerList defines model for ContainerList.
 type ContainerList struct {
 	Items []Container `json:"items"`
+}
+
+// CreateAuditSinkRequest defines model for CreateAuditSinkRequest.
+type CreateAuditSinkRequest struct {
+	// Host syslog: the host name or address.
+	Host *string `json:"host,omitempty"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind AuditSinkKind `json:"kind"`
+	Name string        `json:"name"`
+
+	// Port syslog: the TLS port. Default 6514.
+	Port *int `json:"port,omitempty"`
+
+	// Url webhook: the https URL to POST to.
+	Url *string `json:"url,omitempty"`
 }
 
 // CreateChannelRequest defines model for CreateChannelRequest.
@@ -2561,6 +2640,15 @@ type TokenList struct {
 	Items []Token `json:"items"`
 }
 
+// UpdateAuditSinkRequest defines model for UpdateAuditSinkRequest.
+type UpdateAuditSinkRequest struct {
+	Enabled *bool   `json:"enabled,omitempty"`
+	Name    *string `json:"name,omitempty"`
+
+	// RotateSecret webhook: replace the signing secret. The new one is returned once.
+	RotateSecret *bool `json:"rotateSecret,omitempty"`
+}
+
 // UpdateChannelRequest defines model for UpdateChannelRequest.
 type UpdateChannelRequest struct {
 	Enabled bool `json:"enabled"`
@@ -2669,6 +2757,9 @@ type VulnExceptionInput struct {
 
 // AgentToken defines model for AgentToken.
 type AgentToken = string
+
+// AuditSinkId defines model for AuditSinkId.
+type AuditSinkId = int64
 
 // ChannelId defines model for ChannelId.
 type ChannelId = int64
@@ -2856,6 +2947,12 @@ type SetRoutingJSONRequestBody = Routing
 
 // UpdateAlertRuleJSONRequestBody defines body for UpdateAlertRule for application/json ContentType.
 type UpdateAlertRuleJSONRequestBody = AlertRuleInput
+
+// CreateAuditSinkJSONRequestBody defines body for CreateAuditSink for application/json ContentType.
+type CreateAuditSinkJSONRequestBody = CreateAuditSinkRequest
+
+// UpdateAuditSinkJSONRequestBody defines body for UpdateAuditSink for application/json ContentType.
+type UpdateAuditSinkJSONRequestBody = UpdateAuditSinkRequest
 
 // AddCertJSONRequestBody defines body for AddCert for application/json ContentType.
 type AddCertJSONRequestBody = AddCertRequest
@@ -3156,6 +3253,44 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 	UpdateAlertRule(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAuditSinks Audit export destinations of the account (owners)
+	//
+	// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+	ListAuditSinks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAuditSinkWithBody Add an audit export destination (owners)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAuditSink Add an audit export destination (owners)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSink(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAuditSink Delete an audit export destination (owners)
+	//
+	// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+	DeleteAuditSink(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAuditSinkWithBody Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithBody(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSink(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAuthConfig How users sign in to this install
 	//
@@ -4369,6 +4504,104 @@ func (c *Client) UpdateAlertRuleWithBody(ctx context.Context, kind string, conte
 // Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 func (c *Client) UpdateAlertRule(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateAlertRuleRequest(c.Server, kind, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAuditSinks Audit export destinations of the account (owners)
+//
+// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+func (c *Client) ListAuditSinks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAuditSinksRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAuditSinkWithBody Add an audit export destination (owners)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *Client) CreateAuditSinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAuditSinkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAuditSink Add an audit export destination (owners)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *Client) CreateAuditSink(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAuditSinkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteAuditSink Delete an audit export destination (owners)
+//
+// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+func (c *Client) DeleteAuditSink(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAuditSinkRequest(c.Server, sinkId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAuditSinkWithBody Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *Client) UpdateAuditSinkWithBody(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAuditSinkRequestWithBody(c.Server, sinkId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *Client) UpdateAuditSink(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAuditSinkRequest(c.Server, sinkId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7375,6 +7608,154 @@ func NewUpdateAlertRuleRequestWithBody(server string, kind string, contentType s
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAuditSinksRequest constructs an http.Request for the ListAuditSinks method
+func NewListAuditSinksRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAuditSinkRequest calls the generic CreateAuditSink builder with application/json body
+func NewCreateAuditSinkRequest(server string, body CreateAuditSinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAuditSinkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateAuditSinkRequestWithBody constructs an http.Request for the CreateAuditSink method, with any body, and a specified content type
+func NewCreateAuditSinkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAuditSinkRequest constructs an http.Request for the DeleteAuditSink method
+func NewDeleteAuditSinkRequest(server string, sinkId AuditSinkId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sinkId", sinkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAuditSinkRequest calls the generic UpdateAuditSink builder with application/json body
+func NewUpdateAuditSinkRequest(server string, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAuditSinkRequestWithBody(server, sinkId, "application/json", bodyReader)
+}
+
+// NewUpdateAuditSinkRequestWithBody constructs an http.Request for the UpdateAuditSink method, with any body, and a specified content type
+func NewUpdateAuditSinkRequestWithBody(server string, sinkId AuditSinkId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sinkId", sinkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -12160,6 +12541,48 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 	UpdateAlertRuleWithResponse(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error)
 
+	// ListAuditSinksWithResponse Audit export destinations of the account (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+	ListAuditSinksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAuditSinksResponse, error)
+
+	// CreateAuditSinkWithBodyWithResponse Add an audit export destination (owners)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error)
+
+	// CreateAuditSinkWithResponse Add an audit export destination (owners)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithResponse(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error)
+
+	// DeleteAuditSinkWithResponse Delete an audit export destination (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+	DeleteAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*DeleteAuditSinkResponse, error)
+
+	// UpdateAuditSinkWithBodyWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithBodyWithResponse(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error)
+
+	// UpdateAuditSinkWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error)
+
 	// GetAuthConfigWithResponse How users sign in to this install
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13764,6 +14187,191 @@ func (r UpdateAlertRuleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListAuditSinksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AuditSinkList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAuditSinksResponse) GetJSON200() *AuditSinkList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListAuditSinksResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAuditSinksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAuditSinksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAuditSinksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAuditSinksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *AuditSinkResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateAuditSinkResponse) GetJSON201() *AuditSinkResult {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAuditSinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAuditSinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AuditSinkResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateAuditSinkResponse) GetJSON200() *AuditSinkResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateAuditSinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19415,6 +20023,84 @@ func (c *ClientWithResponses) UpdateAlertRuleWithResponse(ctx context.Context, k
 	return ParseUpdateAlertRuleResponse(rsp)
 }
 
+// ListAuditSinksWithResponse Audit export destinations of the account (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+func (c *ClientWithResponses) ListAuditSinksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAuditSinksResponse, error) {
+	rsp, err := c.ListAuditSinks(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAuditSinksResponse(rsp)
+}
+
+// CreateAuditSinkWithBodyWithResponse Add an audit export destination (owners)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *ClientWithResponses) CreateAuditSinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error) {
+	rsp, err := c.CreateAuditSinkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAuditSinkResponse(rsp)
+}
+
+// CreateAuditSinkWithResponse Add an audit export destination (owners)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *ClientWithResponses) CreateAuditSinkWithResponse(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error) {
+	rsp, err := c.CreateAuditSink(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAuditSinkResponse(rsp)
+}
+
+// DeleteAuditSinkWithResponse Delete an audit export destination (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+func (c *ClientWithResponses) DeleteAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*DeleteAuditSinkResponse, error) {
+	rsp, err := c.DeleteAuditSink(ctx, sinkId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAuditSinkResponse(rsp)
+}
+
+// UpdateAuditSinkWithBodyWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *ClientWithResponses) UpdateAuditSinkWithBodyWithResponse(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error) {
+	rsp, err := c.UpdateAuditSinkWithBody(ctx, sinkId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAuditSinkResponse(rsp)
+}
+
+// UpdateAuditSinkWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *ClientWithResponses) UpdateAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error) {
+	rsp, err := c.UpdateAuditSink(ctx, sinkId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAuditSinkResponse(rsp)
+}
+
 // GetAuthConfigWithResponse How users sign in to this install
 //
 // Returns a wrapper object for the known response body format(s).
@@ -21818,6 +22504,134 @@ func ParseUpdateAlertRuleResponse(rsp *http.Response) (*UpdateAlertRuleResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest AlertRule
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAuditSinksResponse parses an HTTP response from a ListAuditSinksWithResponse call
+func ParseListAuditSinksResponse(rsp *http.Response) (*ListAuditSinksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAuditSinksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AuditSinkList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAuditSinkResponse parses an HTTP response from a CreateAuditSinkWithResponse call
+func ParseCreateAuditSinkResponse(rsp *http.Response) (*CreateAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AuditSinkResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAuditSinkResponse parses an HTTP response from a DeleteAuditSinkWithResponse call
+func ParseDeleteAuditSinkResponse(rsp *http.Response) (*DeleteAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAuditSinkResponse parses an HTTP response from a UpdateAuditSinkWithResponse call
+func ParseUpdateAuditSinkResponse(rsp *http.Response) (*UpdateAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AuditSinkResult
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

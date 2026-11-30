@@ -50,7 +50,11 @@ func (s *Service) Reseal(ctx context.Context, dry bool) (ResealReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	rep.Classes = []ResealClass{keys, logins, channels, tasks}
+	sinks, err := s.resealAuditSinks(ctx, dry)
+	if err != nil {
+		return rep, err
+	}
+	rep.Classes = []ResealClass{keys, logins, channels, tasks, sinks}
 	for _, c := range rep.Classes {
 		if c.Failed > 0 || c.Left > 0 {
 			rep.Ready = false
@@ -114,6 +118,29 @@ func (s *Service) resealChannels(ctx context.Context, dry bool) (ResealClass, er
 	for _, row := range rows {
 		s.resealOne(&out, dry, row.ConfigEnc, channelContext(row.ID), func(next, prev string) error {
 			res := s.db.WithContext(ctx).Model(&store.NotifyChannel{}).
+				Where("id = ? AND config_enc = ?", row.ID, prev).
+				Update("config_enc", next)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errResealRaced
+			}
+			return nil
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) resealAuditSinks(ctx context.Context, dry bool) (ResealClass, error) {
+	var rows []store.AuditSink
+	if err := s.db.WithContext(ctx).Find(&rows).Error; err != nil {
+		return ResealClass{}, err
+	}
+	out := ResealClass{Name: "audit export destinations", Total: len(rows)}
+	for _, row := range rows {
+		s.resealOne(&out, dry, row.ConfigEnc, auditSinkContext(row.ID), func(next, prev string) error {
+			res := s.db.WithContext(ctx).Model(&store.AuditSink{}).
 				Where("id = ? AND config_enc = ?", row.ID, prev).
 				Update("config_enc", next)
 			if res.Error != nil {

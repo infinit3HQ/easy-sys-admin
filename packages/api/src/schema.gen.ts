@@ -1824,6 +1824,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/audit-sinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit export destinations of the account (owners) */
+        get: operations["listAuditSinks"];
+        put?: never;
+        /** Add an audit export destination (owners) */
+        post: operations["createAuditSink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit-sinks/{sinkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an audit export destination (owners) */
+        delete: operations["deleteAuditSink"];
+        options?: never;
+        head?: never;
+        /** Rename, turn on or off, or replace the signing secret of a destination (owners) */
+        patch: operations["updateAuditSink"];
+        trace?: never;
+    };
     "/settings/ssh-key": {
         parameters: {
             query?: never;
@@ -3573,6 +3611,67 @@ export interface components {
              */
             reason: "hash" | "link" | "head";
         };
+        /**
+         * @description webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+         * @enum {string}
+         */
+        AuditSinkKind: "webhook" | "syslog";
+        AuditSink: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["AuditSinkKind"];
+            enabled: boolean;
+            /** @description A safe description: the webhook host, or the syslog host and port. */
+            target: string;
+            /**
+             * Format: int64
+             * @description The newest audit row id delivered. Delivery resumes after it.
+             */
+            deliveredId: number;
+            /**
+             * Format: int64
+             * @description Audit rows of the account not delivered yet.
+             */
+            pending: number;
+            /** Format: date-time */
+            lastDeliveredAt?: string | null;
+            /** @description Empty after a delivery that worked. */
+            lastError: string;
+            /** @description Failed attempts in a row. */
+            failures: number;
+            /**
+             * Format: date-time
+             * @description After a failure, the next try waits until this time.
+             */
+            nextAttemptAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditSinkList: {
+            items: components["schemas"]["AuditSink"][];
+        };
+        AuditSinkResult: {
+            sink: components["schemas"]["AuditSink"];
+            /** @description The webhook signing secret. Returned once, when created or replaced. esa stores it sealed. */
+            secret?: string;
+        };
+        CreateAuditSinkRequest: {
+            name: string;
+            kind: components["schemas"]["AuditSinkKind"];
+            /** @description webhook: the https URL to POST to. */
+            url?: string;
+            /** @description syslog: the host name or address. */
+            host?: string;
+            /** @description syslog: the TLS port. Default 6514. */
+            port?: number;
+        };
+        UpdateAuditSinkRequest: {
+            name?: string;
+            enabled?: boolean;
+            /** @description webhook: replace the signing secret. The new one is returned once. */
+            rotateSecret?: boolean;
+        };
         SSHKey: {
             publicKey: string;
             fingerprint: string;
@@ -3599,6 +3698,7 @@ export interface components {
         ServerId: number;
         GroupId: number;
         ChannelId: number;
+        AuditSinkId: number;
         UserId: number;
         TeamId: number;
         /** @description The secret part of an invite or share link. */
@@ -6632,6 +6732,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityVerification"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAuditSinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Destinations. Secrets are never returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuditSinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The new destination. A webhook's signing secret is in this response only. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAuditSinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The destination. secret is set only when rotateSecret was true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkResult"];
                 };
             };
             default: components["responses"]["Error"];

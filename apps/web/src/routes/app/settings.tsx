@@ -11,6 +11,7 @@ import type { Scope } from '@esa/api'
 import { api, call } from '#/lib/api'
 import { siteOrigin } from '#/lib/origin'
 import { q } from '#/lib/queries'
+import { AuditExport } from '#/components/audit-export'
 import { PricingDialog } from '#/components/pricing'
 import { Ago } from '#/components/time'
 import {
@@ -50,6 +51,7 @@ const scopeText: Record<Scope, string> = {
 
 function Settings() {
   const origin = siteOrigin()
+  const { isOwner } = useRole()
   return (
     <div>
       <PageHeader kicker="Account" title="Settings" />
@@ -67,6 +69,7 @@ function Settings() {
           </Panel>
         </div>
       </div>
+      {isOwner && <AuditExport />}
     </div>
   )
 }

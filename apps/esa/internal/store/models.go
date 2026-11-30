@@ -13,6 +13,7 @@ func Models() []any {
 		&Session{},
 		&AuditEntry{},
 		&AuditChain{},
+		&AuditSink{},
 		&RetentionRun{},
 		&AccountKey{},
 		&Group{},

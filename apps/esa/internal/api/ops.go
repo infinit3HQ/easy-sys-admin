@@ -552,6 +552,75 @@ func (h *Handlers) VerifyActivity(ctx context.Context, _ VerifyActivityRequestOb
 	return out, nil
 }
 
+func toAuditSink(v fleet.AuditSinkView) AuditSink {
+	return AuditSink{
+		Id: v.ID, Name: v.Name, Kind: AuditSinkKind(v.Kind), Enabled: v.Enabled, Target: v.Target,
+		DeliveredId: v.DeliveredID, Pending: v.Pending, LastDeliveredAt: v.LastDeliveredAt, LastError: v.LastError,
+		Failures: v.Failures, NextAttemptAt: v.NextAttemptAt, CreatedAt: v.CreatedAt,
+	}
+}
+
+func auditSinkResult(v fleet.AuditSinkView, secret string) AuditSinkResult {
+	out := AuditSinkResult{Sink: toAuditSink(v)}
+	if secret != "" {
+		out.Secret = &secret
+	}
+	return out
+}
+
+func (h *Handlers) ListAuditSinks(ctx context.Context, _ ListAuditSinksRequestObject) (ListAuditSinksResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vs, err := h.fleet.ListAuditSinks(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return ListAuditSinks200JSONResponse{Items: mapSlice(vs, toAuditSink)}, nil
+}
+
+func (h *Handlers) CreateAuditSink(ctx context.Context, req CreateAuditSinkRequestObject) (CreateAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	v, secret, err := h.fleet.CreateAuditSink(ctx, a, fleet.AuditSinkInput{
+		Name: b.Name, Kind: string(b.Kind), URL: deref(b.Url), Host: deref(b.Host), Port: deref(b.Port),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return CreateAuditSink201JSONResponse(auditSinkResult(v, secret)), nil
+}
+
+func (h *Handlers) UpdateAuditSink(ctx context.Context, req UpdateAuditSinkRequestObject) (UpdateAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	v, secret, err := h.fleet.UpdateAuditSink(ctx, a, req.SinkId, fleet.AuditSinkUpdate{
+		Name: b.Name, Enabled: b.Enabled, RotateSecret: deref(b.RotateSecret),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return UpdateAuditSink200JSONResponse(auditSinkResult(v, secret)), nil
+}
+
+func (h *Handlers) DeleteAuditSink(ctx context.Context, req DeleteAuditSinkRequestObject) (DeleteAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.fleet.DeleteAuditSink(ctx, a, req.SinkId); err != nil {
+		return nil, err
+	}
+	return DeleteAuditSink204Response{}, nil
+}
+
 func (h *Handlers) GetSSHKey(ctx context.Context, _ GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error) {
 	a, err := actor(ctx)
 	if err != nil {

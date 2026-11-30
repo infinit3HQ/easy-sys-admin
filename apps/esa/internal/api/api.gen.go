@@ -140,27 +140,45 @@ func (e AlertRuleKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditSinkKind.
+const (
+	AuditSinkKindSyslog  AuditSinkKind = "syslog"
+	AuditSinkKindWebhook AuditSinkKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkKind enum.
+func (e AuditSinkKind) Valid() bool {
+	switch e {
+	case AuditSinkKindSyslog:
+		return true
+	case AuditSinkKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelKind.
 const (
-	Discord ChannelKind = "discord"
-	Email   ChannelKind = "email"
-	Ntfy    ChannelKind = "ntfy"
-	Slack   ChannelKind = "slack"
-	Webhook ChannelKind = "webhook"
+	ChannelKindDiscord ChannelKind = "discord"
+	ChannelKindEmail   ChannelKind = "email"
+	ChannelKindNtfy    ChannelKind = "ntfy"
+	ChannelKindSlack   ChannelKind = "slack"
+	ChannelKindWebhook ChannelKind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the ChannelKind enum.
 func (e ChannelKind) Valid() bool {
 	switch e {
-	case Discord:
+	case ChannelKindDiscord:
 		return true
-	case Email:
+	case ChannelKindEmail:
 		return true
-	case Ntfy:
+	case ChannelKindNtfy:
 		return true
-	case Slack:
+	case ChannelKindSlack:
 		return true
-	case Webhook:
+	case ChannelKindWebhook:
 		return true
 	default:
 		return false
@@ -1160,6 +1178,51 @@ type AlertRuleList struct {
 	Items []AlertRule `json:"items"`
 }
 
+// AuditSink defines model for AuditSink.
+type AuditSink struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DeliveredId The newest audit row id delivered. Delivery resumes after it.
+	DeliveredId int64 `json:"deliveredId"`
+	Enabled     bool  `json:"enabled"`
+
+	// Failures Failed attempts in a row.
+	Failures int   `json:"failures"`
+	Id       int64 `json:"id"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind            AuditSinkKind `json:"kind"`
+	LastDeliveredAt *time.Time    `json:"lastDeliveredAt,omitempty"`
+
+	// LastError Empty after a delivery that worked.
+	LastError string `json:"lastError"`
+	Name      string `json:"name"`
+
+	// NextAttemptAt After a failure, the next try waits until this time.
+	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty"`
+
+	// Pending Audit rows of the account not delivered yet.
+	Pending int64 `json:"pending"`
+
+	// Target A safe description: the webhook host, or the syslog host and port.
+	Target string `json:"target"`
+}
+
+// AuditSinkKind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+type AuditSinkKind string
+
+// AuditSinkList defines model for AuditSinkList.
+type AuditSinkList struct {
+	Items []AuditSink `json:"items"`
+}
+
+// AuditSinkResult defines model for AuditSinkResult.
+type AuditSinkResult struct {
+	// Secret The webhook signing secret. Returned once, when created or replaced. esa stores it sealed.
+	Secret *string   `json:"secret,omitempty"`
+	Sink   AuditSink `json:"sink"`
+}
+
 // AuthConfig defines model for AuthConfig.
 type AuthConfig struct {
 	// Dev Local-only dev login without an identity provider.
@@ -1292,6 +1355,22 @@ type ContainerActionRequest struct {
 // ContainerList defines model for ContainerList.
 type ContainerList struct {
 	Items []Container `json:"items"`
+}
+
+// CreateAuditSinkRequest defines model for CreateAuditSinkRequest.
+type CreateAuditSinkRequest struct {
+	// Host syslog: the host name or address.
+	Host *string `json:"host,omitempty"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind AuditSinkKind `json:"kind"`
+	Name string        `json:"name"`
+
+	// Port syslog: the TLS port. Default 6514.
+	Port *int `json:"port,omitempty"`
+
+	// Url webhook: the https URL to POST to.
+	Url *string `json:"url,omitempty"`
 }
 
 // CreateChannelRequest defines model for CreateChannelRequest.
@@ -2562,6 +2641,15 @@ type TokenList struct {
 	Items []Token `json:"items"`
 }
 
+// UpdateAuditSinkRequest defines model for UpdateAuditSinkRequest.
+type UpdateAuditSinkRequest struct {
+	Enabled *bool   `json:"enabled,omitempty"`
+	Name    *string `json:"name,omitempty"`
+
+	// RotateSecret webhook: replace the signing secret. The new one is returned once.
+	RotateSecret *bool `json:"rotateSecret,omitempty"`
+}
+
 // UpdateChannelRequest defines model for UpdateChannelRequest.
 type UpdateChannelRequest struct {
 	Enabled bool `json:"enabled"`
@@ -2670,6 +2758,9 @@ type VulnExceptionInput struct {
 
 // AgentToken defines model for AgentToken.
 type AgentToken = string
+
+// AuditSinkId defines model for AuditSinkId.
+type AuditSinkId = int64
 
 // ChannelId defines model for ChannelId.
 type ChannelId = int64
@@ -2858,6 +2949,12 @@ type SetRoutingJSONRequestBody = Routing
 // UpdateAlertRuleJSONRequestBody defines body for UpdateAlertRule for application/json ContentType.
 type UpdateAlertRuleJSONRequestBody = AlertRuleInput
 
+// CreateAuditSinkJSONRequestBody defines body for CreateAuditSink for application/json ContentType.
+type CreateAuditSinkJSONRequestBody = CreateAuditSinkRequest
+
+// UpdateAuditSinkJSONRequestBody defines body for UpdateAuditSink for application/json ContentType.
+type UpdateAuditSinkJSONRequestBody = UpdateAuditSinkRequest
+
 // AddCertJSONRequestBody defines body for AddCert for application/json ContentType.
 type AddCertJSONRequestBody = AddCertRequest
 
@@ -3019,6 +3116,18 @@ type ServerInterface interface {
 	// UpdateAlertRule Change one alert rule
 	// (PUT /alerts/rules/{kind})
 	UpdateAlertRule(w http.ResponseWriter, r *http.Request, kind string)
+	// ListAuditSinks Audit export destinations of the account (owners)
+	// (GET /audit-sinks)
+	ListAuditSinks(w http.ResponseWriter, r *http.Request)
+	// CreateAuditSink Add an audit export destination (owners)
+	// (POST /audit-sinks)
+	CreateAuditSink(w http.ResponseWriter, r *http.Request)
+	// DeleteAuditSink Delete an audit export destination (owners)
+	// (DELETE /audit-sinks/{sinkId})
+	DeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId)
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	// (PATCH /audit-sinks/{sinkId})
+	UpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId)
 	// GetAuthConfig How users sign in to this install
 	// (GET /auth/config)
 	GetAuthConfig(w http.ResponseWriter, r *http.Request)
@@ -3637,6 +3746,86 @@ func (siw *ServerInterfaceWrapper) UpdateAlertRule(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAlertRule(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditSinks operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditSinks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditSinks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) CreateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAuditSink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sinkId" -------------
+	var sinkId AuditSinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sinkId", r.PathValue("sinkId"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sinkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAuditSink(w, r, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sinkId" -------------
+	var sinkId AuditSinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sinkId", r.PathValue("sinkId"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sinkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAuditSink(w, r, sinkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6789,6 +6978,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{tokenId}", wrapper.RevokeToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity", wrapper.ListActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/verify", wrapper.VerifyActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-sinks", wrapper.ListAuditSinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/audit-sinks", wrapper.CreateAuditSink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/audit-sinks/{sinkId}", wrapper.DeleteAuditSink)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/audit-sinks/{sinkId}", wrapper.UpdateAuditSink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key", wrapper.GetSSHKey)
 
 	return m
@@ -7170,6 +7363,156 @@ type UpdateAlertRuledefaultJSONResponse struct {
 }
 
 func (response UpdateAlertRuledefaultJSONResponse) VisitUpdateAlertRuleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditSinksRequestObject struct {
+}
+
+type ListAuditSinksResponseObject interface {
+	VisitListAuditSinksResponse(w http.ResponseWriter) error
+}
+
+type ListAuditSinks200JSONResponse AuditSinkList
+
+func (response ListAuditSinks200JSONResponse) VisitListAuditSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditSinksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAuditSinksdefaultJSONResponse) VisitListAuditSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAuditSinkRequestObject struct {
+	Body *CreateAuditSinkJSONRequestBody
+}
+
+type CreateAuditSinkResponseObject interface {
+	VisitCreateAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type CreateAuditSink201JSONResponse AuditSinkResult
+
+func (response CreateAuditSink201JSONResponse) VisitCreateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateAuditSinkdefaultJSONResponse) VisitCreateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAuditSinkRequestObject struct {
+	SinkId AuditSinkId `json:"sinkId"`
+}
+
+type DeleteAuditSinkResponseObject interface {
+	VisitDeleteAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type DeleteAuditSink204Response struct {
+}
+
+func (response DeleteAuditSink204Response) VisitDeleteAuditSinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteAuditSinkdefaultJSONResponse) VisitDeleteAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuditSinkRequestObject struct {
+	SinkId AuditSinkId `json:"sinkId"`
+	Body   *UpdateAuditSinkJSONRequestBody
+}
+
+type UpdateAuditSinkResponseObject interface {
+	VisitUpdateAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type UpdateAuditSink200JSONResponse AuditSinkResult
+
+func (response UpdateAuditSink200JSONResponse) VisitUpdateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateAuditSinkdefaultJSONResponse) VisitUpdateAuditSinkResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -11653,6 +11996,18 @@ type StrictServerInterface interface {
 	// UpdateAlertRule Change one alert rule
 	// (PUT /alerts/rules/{kind})
 	UpdateAlertRule(ctx context.Context, request UpdateAlertRuleRequestObject) (UpdateAlertRuleResponseObject, error)
+	// ListAuditSinks Audit export destinations of the account (owners)
+	// (GET /audit-sinks)
+	ListAuditSinks(ctx context.Context, request ListAuditSinksRequestObject) (ListAuditSinksResponseObject, error)
+	// CreateAuditSink Add an audit export destination (owners)
+	// (POST /audit-sinks)
+	CreateAuditSink(ctx context.Context, request CreateAuditSinkRequestObject) (CreateAuditSinkResponseObject, error)
+	// DeleteAuditSink Delete an audit export destination (owners)
+	// (DELETE /audit-sinks/{sinkId})
+	DeleteAuditSink(ctx context.Context, request DeleteAuditSinkRequestObject) (DeleteAuditSinkResponseObject, error)
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	// (PATCH /audit-sinks/{sinkId})
+	UpdateAuditSink(ctx context.Context, request UpdateAuditSinkRequestObject) (UpdateAuditSinkResponseObject, error)
 	// GetAuthConfig How users sign in to this install
 	// (GET /auth/config)
 	GetAuthConfig(ctx context.Context, request GetAuthConfigRequestObject) (GetAuthConfigResponseObject, error)
@@ -12316,6 +12671,120 @@ func (sh *strictHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateAlertRuleResponseObject); ok {
 		if err := validResponse.VisitUpdateAlertRuleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditSinks operation middleware
+func (sh *strictHandler) ListAuditSinks(w http.ResponseWriter, r *http.Request) {
+	var request ListAuditSinksRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAuditSinks(ctx, request.(ListAuditSinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditSinks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditSinksResponseObject); ok {
+		if err := validResponse.VisitListAuditSinksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAuditSink operation middleware
+func (sh *strictHandler) CreateAuditSink(w http.ResponseWriter, r *http.Request) {
+	var request CreateAuditSinkRequestObject
+
+	var body CreateAuditSinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAuditSink(ctx, request.(CreateAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAuditSinkResponseObject); ok {
+		if err := validResponse.VisitCreateAuditSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAuditSink operation middleware
+func (sh *strictHandler) DeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId) {
+	var request DeleteAuditSinkRequestObject
+
+	request.SinkId = sinkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAuditSink(ctx, request.(DeleteAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAuditSinkResponseObject); ok {
+		if err := validResponse.VisitDeleteAuditSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAuditSink operation middleware
+func (sh *strictHandler) UpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId) {
+	var request UpdateAuditSinkRequestObject
+
+	request.SinkId = sinkId
+
+	var body UpdateAuditSinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateAuditSink(ctx, request.(UpdateAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAuditSinkResponseObject); ok {
+		if err := validResponse.VisitUpdateAuditSinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
