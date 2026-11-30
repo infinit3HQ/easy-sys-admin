@@ -68,7 +68,7 @@ The `CI` workflow tests one exact source commit, publishes both multi-platform i
 | Daily at 22:17 UTC, 03:47 Asia/Colombo | Current `nightly` commit         | Nightly tags                                          | `nightly`                  | `NIGHTLY_DEPLOY_ENABLED=true` |
 | Run `CI` manually                      | Selected `main` or `nightly` ref | That channel's tags                                   | That channel's environment | Same switch as a push         |
 
-The control-plane package is `ghcr.io/infinit3hq/easy-sys-admin-control-plane`. The web package is `ghcr.io/infinit3hq/easy-sys-admin-web`. Both publish Linux amd64 and arm64, source/revision/licence labels, provenance, and SBOM attestations. Channel aliases move only after both builds succeed. Automated deployments always pull the exact digests from the successful build; they never rebuild source or deploy a moving tag.
+The control-plane package is `ghcr.io/infinit3hq/easy-sys-admin-control-plane`. The web package is `ghcr.io/infinit3hq/easy-sys-admin-web`. Both publish Linux amd64 and arm64, source/revision/licence labels, provenance, and SBOM attestations. Released versions are also signed with cosign; see [Verify a release](#verify-a-release). Channel aliases move only after both builds succeed. Automated deployments always pull the exact digests from the successful build; they never rebuild source or deploy a moving tag.
 
 GitHub schedules execute the workflow file on the default branch. The daily nightly schedule becomes active when this workflow reaches `main`; the source-selection job explicitly checks out `nightly`. A push to `nightly` works immediately while the workflow is still being reviewed. The workflow change does not merge nightly application code into production.
 
@@ -101,15 +101,74 @@ Nightly adds `deploy/compose.nightly.yaml`, which caps each service at 512 MiB, 
 
 ### Publish a GitHub release
 
-After the target commit on `main` passes CI and both GHCR images are published, create and push an annotated tag in `vMAJOR.MINOR.PATCH` format. Run **Publish GitHub release** from `main` in GitHub Actions and enter that tag. The workflow reuses the published image digests for the exact tagged commit and publishes matching version tags for the control plane and web app. It then creates a GitHub Release with generated notes, source archives, and both image references.
+After the target commit on `main` passes CI and both GHCR images are published, create and push an annotated tag in `vMAJOR.MINOR.PATCH` format. Run **Publish GitHub release** from `main` in GitHub Actions and enter that tag. The workflow (`.github/workflows/release.yml`, steps in `scripts/publish-release.sh`) has three jobs:
 
-If publishing is interrupted, re-run the workflow with the same tag. It accepts matching image tags and refuses tags with different digests. The release workflow does not rebuild images, change the stable or nightly channels, or deploy anything.
+1. **Tag verified images** finds the image digests built for the exact tagged commit and publishes matching version tags for the control plane and web app.
+2. **Sign release files and images** copies the release files out of the control plane image by digest, writes `SHA256SUMS`, and signs every file and both image digests with cosign keyless signing. Only this job has `id-token: write`. It cannot write releases.
+3. **Publish release** checks every file against `SHA256SUMS` and its bundle, then creates a GitHub Release with generated notes, source archives, both image references, and the files below. Only this job has `contents: write`.
+
+| File                                               | What it is                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `esa-linux-amd64`, `esa-linux-arm64`               | The control plane and CLI binary from the image for that platform                               |
+| `esa-helper-linux-amd64`, `esa-helper-linux-arm64` | The helper the control plane installs on servers                                                |
+| `esa-agent-linux-amd64`, `esa-agent-linux-arm64`   | The outbound agent                                                                              |
+| `esa-agent-install.sh`                             | The outbound installer, the same file the control plane serves at `/enroll/outbound/install.sh` |
+| `SHA256SUMS`                                       | SHA-256 of each file above                                                                      |
+| `<file>.sigstore.json`                             | The Sigstore bundle for each file above: signature, certificate, and Rekor entry                |
+
+The binaries are the same bytes the control plane image serves to servers, because they are copied from it and not rebuilt.
+
+If publishing is interrupted, re-run the workflow with the same tag. It accepts matching image tags and refuses tags with different digests. Signing again is harmless. If the last job stopped while uploading files, a draft release is left behind; delete the draft and re-run. The release workflow does not rebuild images, change the stable or nightly channels, or deploy anything. Only images that have a release are signed; `stable`, `latest`, nightly and `sha-` tags of unreleased commits have provenance and SBOM attestations but no cosign signature.
+
+### Verify a release
+
+Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.0 or newer on a workstation. The release workflow signs with cosign 3.1.5. Signatures are made by the release workflow running from `main`, so the certificate identity is the workflow file on `refs/heads/main`. The tag is an input of that run, not the ref it runs from. Use the exact identity:
+
+```sh
+repo=infinit3HQ/easy-sys-admin
+tag=v1.2.3   # the release you want
+identity="https://github.com/$repo/.github/workflows/release.yml@refs/heads/main"
+issuer=https://token.actions.githubusercontent.com
+```
+
+Verify a file and its bundle, for example the helper:
+
+```sh
+gh release download "$tag" --repo "$repo" --pattern 'esa-helper-linux-amd64*'
+cosign verify-blob esa-helper-linux-amd64 \
+  --bundle esa-helper-linux-amd64.sigstore.json \
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer"
+```
+
+Without `gh`, download from `https://github.com/infinit3HQ/easy-sys-admin/releases/download/<tag>/<file>`. To check several files at once, verify `SHA256SUMS` and then the files against it:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+Verify an image by the digest in the release notes:
+
+```sh
+cosign verify ghcr.io/infinit3hq/easy-sys-admin-control-plane@sha256:<digest> \
+  --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+cosign verify ghcr.io/infinit3hq/easy-sys-admin-web@sha256:<digest> \
+  --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+```
+
+`--certificate-identity-regexp '^https://github.com/infinit3HQ/easy-sys-admin/.github/workflows/release.yml@refs/tags/'` does not match these signatures, because the workflow does not run from a tag. A signature from any other workflow, branch, or repository fails the exact identity check.
+
+The build provenance that `docker buildx` attaches to each image (`docker buildx imagetools inspect <image>@<digest> --format '{{ json .Provenance }}'`) records the commit and build steps. It is stored next to the image, unsigned; the cosign signature on the image digest is what ties a release to this repository.
+
+To check the helpers that a running control plane serves, verify its image digest. The helpers inside it are the files in that release.
 
 ### DNS and package visibility
 
 On Server One, add **CNAME `nightly` pointing to `easysysadmin.app`**. An equivalent direct A record is `nightly.easysysadmin.app` to `129.146.103.99`. Use one or the other, not both. No API or registry subdomain is needed: the same web hostname handles every application endpoint, and images are served by `ghcr.io`.
 
-GHCR packages start private on first publication, even for a public source repository. After the first successful publication, set both package pages to public in GitHub package settings, then verify an anonymous image-manifest request. Deployments can pull with their scoped `GITHUB_TOKEN` during that initial setup. Public self-hosting pulls need no token. Docker actions and checkout are pinned to commit hashes; publication grants `packages:write` only to the publish job.
+GHCR packages start private on first publication, even for a public source repository. After the first successful publication, set both package pages to public in GitHub package settings, then verify an anonymous image-manifest request. Deployments can pull with their scoped `GITHUB_TOKEN` during that initial setup. Public self-hosting pulls need no token. Docker, cosign, artifact actions and checkout are pinned to commit hashes; publication grants `packages:write` only to the publish job, and in the release workflow `id-token: write` only to the signing job.
 
 ### Use prebuilt images manually
 

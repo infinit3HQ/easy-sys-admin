@@ -18,6 +18,23 @@ The installer prompts for the credential with terminal echo off, then for the si
 
 The installer prints the SHA-256 of the helper and agent it downloaded. Compare them with the hashes in the release notes, or pin them in advance with `sudo ESA_HELPER_SHA256=<hash> ESA_AGENT_SHA256=<hash> sh esa-agent-install.sh https://esa.example.com`. The server that sends the binaries cannot vouch for them, so the pinned hashes must come from the release notes, not from your esa.
 
+Each GitHub release also attaches the installer (`esa-agent-install.sh`), the helper, the agent, and `SHA256SUMS`, each with a Sigstore bundle. To avoid trusting the copies your esa sends, verify them with cosign on a workstation, then copy the installer to the server and pin the hashes from the verified `SHA256SUMS`:
+
+```sh
+repo=infinit3HQ/easy-sys-admin
+tag=v1.2.3   # the release your esa runs
+gh release download "$tag" --repo "$repo" --pattern 'esa-agent-install.sh*' --pattern 'SHA256SUMS*'
+for f in esa-agent-install.sh SHA256SUMS; do
+  cosign verify-blob "$f" --bundle "$f.sigstore.json" \
+    --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/main" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+done
+sha256sum --ignore-missing -c SHA256SUMS
+grep -E 'esa-(helper|agent)-linux-amd64$' SHA256SUMS
+```
+
+The pins only match when your esa runs that released control plane image. See [deployment.md](deployment.md#verify-a-release) for the other files and the images.
+
 The agent runs as `esa`. Its only sudo permission is the existing fixed helper executable. The helper and agent binaries are owned by root. `/etc/esa/agent.token` is root:esa, mode 0640. `/etc/esa/agent.env` is root-only and contains:
 
 ```ini

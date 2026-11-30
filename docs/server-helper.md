@@ -87,7 +87,7 @@ The script:
 
 1. Wraps everything in one function called on the last line, so a download cut short runs nothing.
 2. Picks the architecture from `uname -m`. The expected SHA-256 of each helper is written into the script.
-3. Downloads the helper into a private `mktemp -d` directory and checks its SHA-256. A mismatch stops before anything is installed.
+3. Downloads the helper into a private `mktemp -d` directory and checks its SHA-256. When `ESA_HELPER_SHA256` is set, the helper must match it as well. A mismatch stops before anything is installed. The script prints the hash it got.
 4. Runs the install script.
 5. Reads `/etc/ssh/ssh_host_ed25519_key.pub`, or the ECDSA key if there is no ed25519 key, and posts it to `/complete`.
 
@@ -104,6 +104,40 @@ This path is in `apps/esa/internal/fleet/server_add.go`.
 The whole install has 5 minutes. Probing and adding are each limited to 20 calls per minute per account.
 
 The login is used for this install and then discarded. With `keepLogin`, which only owners can set, it is sealed with `ESA_MASTER_KEY` into `server_credentials` and used for later helper reinstalls.
+
+### Checking the helper against a signed release
+
+The SHA-256 written into the enroll script comes from the same control plane that serves the helper. It catches a download that was cut short or changed on the way, but it cannot show that the helper is a released build. A control plane that is already compromised can serve any script it likes, including one that skips every check. Servers are not expected to have cosign, so a check on the server cannot do better than this on its own.
+
+Each GitHub release attaches the helper for both architectures with a Sigstore bundle (see [deployment.md](deployment.md#verify-a-release)). To install only a helper you verified yourself:
+
+1. Find the release your control plane runs. The web footer shows the version. A pin only works when the control plane runs that released image unchanged. A control plane built from source, or from a newer `main` commit, serves a different helper, and the pin refuses it.
+2. On a workstation with cosign, download and verify the helper for the server's architecture, then print its hash:
+
+   ```sh
+   repo=infinit3HQ/easy-sys-admin
+   tag=v1.2.3
+   gh release download "$tag" --repo "$repo" --pattern 'esa-helper-linux-amd64*'
+   cosign verify-blob esa-helper-linux-amd64 \
+     --bundle esa-helper-linux-amd64.sigstore.json \
+     --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/main" \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   sha256sum esa-helper-linux-amd64
+   ```
+
+3. On the server, save the enroll script instead of piping it into a shell, and read it. Check that it downloads only from your esa address and that it compares the helper with `ESA_HELPER_SHA256`. Fetching the script does not use up the token.
+
+   ```sh
+   curl -fsSL https://esa.example.com/enroll/enr_... -o esa-enroll.sh
+   less esa-enroll.sh
+   sudo ESA_HELPER_SHA256=<hash from step 2> sh esa-enroll.sh
+   ```
+
+Reading the saved script is what makes the pin worth anything: the script you read is the one that runs. Piping it with the variable set (`curl ... | sudo ESA_HELPER_SHA256=... sh`) still catches a swapped helper behind an honest script, but not a script that ignores the variable.
+
+The same check works after the fact for either path, and after a reinstall: run `sha256sum /usr/local/lib/esa/esa-helper` on the server and compare it with the release's signed `SHA256SUMS`. A self-hosted install can also verify the control plane image digest with `cosign verify` before it deploys; the helpers inside a signed image are the release files.
+
+The control plane does not verify bundles itself at startup. That would need [sigstore-go](https://github.com/sigstore/sigstore-go), which brings 19 direct and 59 indirect Go modules, and a control plane checking files from its own image proves nothing a compromised image could not fake.
 
 ### After either path
 
@@ -233,7 +267,7 @@ systemd-run --unit=esa-upgrade-<run id> --collect \
 
 There is no self-update action. With one, the `esa` key could install any binary as root; without it, the key can only run the helper's fixed actions. To upgrade the helper, reinstall it.
 
-`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. A server enrolled with path A has no kept login, so you type one in. Reinstalling runs the same install script over the pinned connection. It replaces the helper binary, rewrites `authorized_keys` with the account's current key, and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
+`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. A server enrolled with path A has no kept login, so you type one in. Reinstalling runs the same install script over the pinned connection, with the helper from the control plane's `ESA_HELPER_DIR`. To check that helper against a signed release, see [Checking the helper against a signed release](#checking-the-helper-against-a-signed-release). It replaces the helper binary, rewrites `authorized_keys` with the account's current key, and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
 
 ## Removing the helper
 

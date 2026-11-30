@@ -53,3 +53,9 @@ The Grype/Trivy comparison is complete. Grype remains optional and operator-supp
 ## Production and nightly build channels
 
 The owner requested both channels on Server One using the existing runner. Main publishes stable images and deploys production after checks. Nightly publishes preview images and deploys its own project, database, keys, and sign-in allow list. Both images must build before channel aliases move. Deployments pin digests rather than pulling a moving tag. The first nightly account is claimed locally before the web route is exposed. Shared-host nightly services have resource limits, but a shared Docker daemon is not a security boundary against hostile code. PRs never reach this runner. Public GHCR images and source builds remain two equal self-hosting options.
+
+## Release signing
+
+Releases are signed with cosign keyless signing. The release workflow's signing job gets a short-lived Fulcio certificate for its GitHub OIDC identity (`release.yml` on `refs/heads/main` in `infinit3HQ/easy-sys-admin`), and each signature is logged in Rekor. Every file gets a `.sigstore.json` bundle next to it, and images are signed by digest. There is no private key to store, rotate, or leak, the identity names the exact workflow and branch, and anyone can verify with stock cosign.
+
+Turned down: a long-lived cosign or GPG key in a repository secret, which can leak and needs rotation. Verifying on servers, which would need cosign on every host. Verifying in the control plane with sigstore-go, which adds 19 direct and 59 indirect Go modules and would check files the control plane itself supplies. Operators verify on a workstation and pin the helper with `ESA_HELPER_SHA256` instead. The workflow keeps running from `main` with the tag as an input, as before, so the identity ends in `@refs/heads/main`, not `@refs/tags/...`.
