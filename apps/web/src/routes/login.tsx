@@ -128,7 +128,7 @@ function Login() {
             </h1>
             <p className="mt-2 text-sm text-ink-2">
               {confirming
-                ? 'This confirms the address on your account.'
+                ? 'Choose a password of at least 10 characters. This confirms the address on your account.'
                 : verify
                   ? sent === 'confirm'
                     ? 'We emailed a link to this address. Open it to finish.'
@@ -139,7 +139,7 @@ function Login() {
                       ? 'If this address has a password account, we will email a link.'
                       : signup
                         ? cfg.mail
-                          ? 'We email a confirmation link. Open it, then sign in. Google skips this.'
+                          ? 'We email a confirmation link. Open it to choose your password. Google skips this.'
                           : 'You get your own fleet. Add servers once you are in.'
                         : 'The board, groups, and runs for your fleet.'}
             </p>
@@ -154,11 +154,9 @@ function Login() {
             )}
             {sent === 'confirm' && !error && (
               <Notice className="mt-4">
-                Check your email. A new account gets a confirmation link that
-                works for 24 hours. If this address already signs in another
-                way, the link lets you choose a password there instead, and
-                works for 1 hour. The password you typed here is not used in
-                that case.
+                Check your email. Open the link to choose your password. A new
+                account gets a link that works for 24 hours. If this address
+                already signs in another way, the link works for 1 hour.
               </Notice>
             )}
             {sent === 'reset' && !error && (
@@ -177,8 +175,21 @@ function Login() {
             )}
 
             {confirming && (
-              <form method="post" action="/auth/email/confirm" className="mt-6">
+              <form
+                method="post"
+                action="/auth/email/confirm"
+                className="mt-6 space-y-4"
+              >
                 <input type="hidden" name="token" value={token} />
+                <Field label="Password" hint="At least 10 characters.">
+                  <Input
+                    type="password"
+                    name="password"
+                    autoComplete="new-password"
+                    minLength={10}
+                    required
+                  />
+                </Field>
                 <Button type="submit" className="w-full">
                   Confirm email
                 </Button>
@@ -277,20 +288,24 @@ function Login() {
                       required
                     />
                   </Field>
-                  <Field
-                    label="Password"
-                    hint={signup ? 'At least 10 characters.' : undefined}
-                  >
-                    <Input
-                      type="password"
-                      name="password"
-                      autoComplete={
-                        signup ? 'new-password' : 'current-password'
-                      }
-                      minLength={signup ? 10 : undefined}
-                      required
-                    />
-                  </Field>
+                  {/* With system mail, the person who opens the confirmation
+                      link chooses the password, so sign-up does not ask. */}
+                  {!(signup && cfg.mail) && (
+                    <Field
+                      label="Password"
+                      hint={signup ? 'At least 10 characters.' : undefined}
+                    >
+                      <Input
+                        type="password"
+                        name="password"
+                        autoComplete={
+                          signup ? 'new-password' : 'current-password'
+                        }
+                        minLength={signup ? 10 : undefined}
+                        required
+                      />
+                    </Field>
+                  )}
                   <Button type="submit" size="lg" className="w-full">
                     {signup ? 'Create account' : 'Sign in'}
                   </Button>

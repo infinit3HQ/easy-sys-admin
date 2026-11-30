@@ -74,6 +74,12 @@ func hasUsers(db *gorm.DB) (bool, error) {
 
 // SignUpPassword creates an email and password user with a personal space.
 // When sign-up is off it only succeeds for the first user.
+//
+// With system mail on, the password typed on the form is not used. The
+// account is created without one, and whoever opens the confirmation link
+// chooses it, so knowing an address is not enough to plant a password that
+// its owner later confirms. Without system mail there is no link, and the
+// typed password is used at once.
 func (s *Service) SignUpPassword(ctx context.Context, name, email, pw string) (SignInResult, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
@@ -90,16 +96,18 @@ func (s *Service) SignUpPassword(ctx context.Context, name, email, pw string) (S
 	if len(s.allowed) > 0 && !s.allowed[email] {
 		return SignInResult{}, ErrSignInNotAllowed
 	}
-	if err := validPassword(pw, email); err != nil {
-		return SignInResult{}, err
-	}
 	name = strings.TrimSpace(name)
 	if utf8.RuneCountInString(name) > 100 {
 		return SignInResult{}, invalid("name", "use at most 100 characters")
 	}
-	hash, err := password.Hash(ctx, pw)
-	if err != nil {
-		return SignInResult{}, err
+	hash := ""
+	if s.authMail == nil {
+		if err := validPassword(pw, email); err != nil {
+			return SignInResult{}, err
+		}
+		if hash, err = password.Hash(ctx, pw); err != nil {
+			return SignInResult{}, err
+		}
 	}
 
 	existing, findErr := userByEmail(s.db.WithContext(ctx), email)
@@ -110,21 +118,30 @@ func (s *Service) SignUpPassword(ctx context.Context, name, email, pw string) (S
 		return SignInResult{}, ErrEmailTaken
 	}
 	if findErr == nil {
-		// Same person, already signed in with a provider. The password typed
-		// here is dropped. The mailbox owner chooses one at the link, so
-		// knowing the address is not enough to take the account.
+		// Same person, already signed in with a provider, or a sign-up that
+		// nobody confirmed yet. The password typed here is dropped. The
+		// mailbox owner chooses one at the link, so knowing the address is
+		// not enough to take the account.
 		if s.authMail == nil {
 			return SignInResult{}, ErrProviderAccount
 		}
+		pending := existing.Issuer == LocalIssuer && !existing.EmailConfirmed
+		res := SignInResult{User: existing, NeedsConfirm: true, AddPassword: !pending}
 		if s.AuthLimited("mail\n"+existing.Email, authMailPerHour, time.Hour) {
-			return SignInResult{User: existing, NeedsConfirm: true, AddPassword: true}, nil
+			return res, nil
 		}
 		s.AuthHit("mail\n" + existing.Email)
-		if mailErr := s.sendAuthMail(ctx, existing.ID, existing.Email, "reset", true); mailErr != nil {
+		purpose := "reset"
+		if pending {
+			purpose = "confirm"
+		}
+		if mailErr := s.sendAuthMail(ctx, existing.ID, existing.Email, purpose, !pending); mailErr != nil {
 			return SignInResult{User: existing}, fmt.Errorf("%w: %w", ErrMailFailed, mailErr)
 		}
-		s.audit(ctx, nil, Actor{UserID: existing.ID, Source: SourceWeb}, "auth.add_password_request", existing.Email, nil)
-		return SignInResult{User: existing, NeedsConfirm: true, AddPassword: true}, nil
+		if !pending {
+			s.audit(ctx, nil, Actor{UserID: existing.ID, Source: SourceWeb}, "auth.add_password_request", existing.Email, nil)
+		}
+		return res, nil
 	}
 	if !errors.Is(findErr, gorm.ErrRecordNotFound) {
 		return SignInResult{}, findErr
@@ -133,6 +150,9 @@ func (s *Service) SignUpPassword(ctx context.Context, name, email, pw string) (S
 	var res SignInResult
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
 		detail := map[string]any{"method": "password"}
+		if hash == "" {
+			detail["password"] = "chosen at the confirmation link"
+		}
 		if !s.signup {
 			// Bootstrap. The lock blocks user inserts from every path until
 			// this transaction ends, so two first sign-ups cannot both pass.
@@ -162,7 +182,8 @@ func (s *Service) SignUpPassword(ctx context.Context, name, email, pw string) (S
 		}
 		// GORM skips a false bool when the column has a default, so set it
 		// explicitly. A password account stays unconfirmed until it opens
-		// the link. Without system mail it can still sign in.
+		// the link and chooses its password there. Without system mail it
+		// signs in with the password typed here.
 		if err := q.Raw().Model(&store.User{}).Where("id = ?", u.ID).Update("email_confirmed", false).Error; err != nil {
 			return err
 		}

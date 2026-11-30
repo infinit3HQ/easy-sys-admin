@@ -25,7 +25,7 @@ Accept the new key in the board only after you have compared that fingerprint. U
 
 ## A password account cannot sign in
 
-When system mail is configured, a password account stays closed until you open the confirmation link. Check the mailbox, including spam. Google sign-in does not use that link.
+When system mail is configured, a password account stays closed until you open the confirmation link and choose a password there. Check the mailbox, including spam. Google sign-in does not use that link.
 
 If mail is not configured, a password sign-up for an address that already uses Google is refused. Sign in with Google.
 
