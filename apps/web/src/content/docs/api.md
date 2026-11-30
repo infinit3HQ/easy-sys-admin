@@ -150,6 +150,9 @@ Live data read from a server through esa-helper.
 | DELETE | `/tokens/{tokenId}` | Session or token | Revoke a token |
 | GET | `/activity` | Session or token | Audit log of the account, newest first (admins) |
 | GET | `/settings/ssh-key` | Session or token | The public key the control plane logs in to servers with |
+| GET | `/settings/ssh-key/rotation` | Session or token | The SSH key rotation and the servers it covers (owners) |
+| POST | `/settings/ssh-key/rotation` | Session or token | Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in) |
+| POST | `/settings/ssh-key/rotation/finish` | Session or token | Retire the old SSH key (owners, recent browser sign-in) |
 
 ## organizations
 

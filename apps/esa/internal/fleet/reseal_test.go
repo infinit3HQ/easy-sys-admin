@@ -70,3 +70,36 @@ func TestResealRewritesOldCiphertextAndSkipsCorrupt(t *testing.T) {
 		t.Fatalf("second run: %+v %v", again, err)
 	}
 }
+
+// A rotated login key is re-sealed with the rest, and still opens after.
+func TestResealCoversRotatedLoginKeys(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	owner := signIn(t, s, "reseal-login")
+	oldKey := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("o", 32)))
+	newKey := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("n", 32)))
+	old, _ := crypto.NewBox(oldKey)
+	s.box = old
+	row, err := s.newLoginKey(owner.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Omit("Account").Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.box, _ = crypto.NewBox(newKey, oldKey)
+	rep, err := s.Reseal(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := rep.Classes[len(rep.Classes)-1]
+	if last.Name != "rotated SSH keys" || last.Resealed != 1 || !rep.Ready {
+		t.Fatalf("reseal: %+v", rep)
+	}
+	s.box, _ = crypto.NewBox(newKey)
+	var stored store.AccountLoginKey
+	s.db.Where("id = ?", row.ID).Take(&stored)
+	if _, err := s.loginSigner(stored); err != nil {
+		t.Fatalf("open after reseal: %v", err)
+	}
+}

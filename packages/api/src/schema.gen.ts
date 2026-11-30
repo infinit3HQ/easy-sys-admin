@@ -1816,6 +1816,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/ssh-key/rotation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The SSH key rotation and the servers it covers (owners) */
+        get: operations["getKeyRotation"];
+        put?: never;
+        /** Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in) */
+        post: operations["startKeyRotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/ssh-key/rotation/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire the old SSH key (owners, recent browser sign-in) */
+        post: operations["finishKeyRotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3513,6 +3548,38 @@ export interface components {
         SSHKey: {
             publicKey: string;
             fingerprint: string;
+        };
+        KeyRotation: {
+            /** @description True while a new key waits to replace the current one. */
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description When the rotation started. Absent when none is running.
+             */
+            startedAt?: string;
+            current: components["schemas"]["SSHKey"];
+            next?: components["schemas"]["SSHKey"];
+            /** @description SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed. */
+            servers: components["schemas"]["KeyRotationServer"][];
+        };
+        KeyRotationServer: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+             * @enum {string}
+             */
+            state: "rotated" | "waiting" | "attention";
+            /** @description Why the server still has the old key. Empty otherwise. */
+            note: string;
+        };
+        KeyRotationFinish: {
+            /**
+             * @description Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+             * @default false
+             */
+            force: boolean;
         };
     };
     responses: {
@@ -6569,6 +6636,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SSHKey"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rotation state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rotation, running in the background */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    finishKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRotationFinish"];
+            };
+        };
+        responses: {
+            /** @description Rotation state after the finish */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
                 };
             };
             default: components["responses"]["Error"];

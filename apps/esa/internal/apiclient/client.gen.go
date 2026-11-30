@@ -487,6 +487,27 @@ func (e IncidentEventKind) Valid() bool {
 	}
 }
 
+// Defines values for KeyRotationServerState.
+const (
+	KeyRotationServerStateAttention KeyRotationServerState = "attention"
+	KeyRotationServerStateRotated   KeyRotationServerState = "rotated"
+	KeyRotationServerStateWaiting   KeyRotationServerState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the KeyRotationServerState enum.
+func (e KeyRotationServerState) Valid() bool {
+	switch e {
+	case KeyRotationServerStateAttention:
+		return true
+	case KeyRotationServerStateRotated:
+		return true
+	case KeyRotationServerStateWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlanBodyKind.
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
@@ -1805,6 +1826,41 @@ type KeyOccurrence struct {
 	User       string    `json:"user"`
 }
 
+// KeyRotation defines model for KeyRotation.
+type KeyRotation struct {
+	// Active True while a new key waits to replace the current one.
+	Active  bool    `json:"active"`
+	Current SSHKey  `json:"current"`
+	Next    *SSHKey `json:"next,omitempty"`
+
+	// Servers SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed.
+	Servers []KeyRotationServer `json:"servers"`
+
+	// StartedAt When the rotation started. Absent when none is running.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// KeyRotationFinish defines model for KeyRotationFinish.
+type KeyRotationFinish struct {
+	// Force Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+	Force *bool `json:"force,omitempty"`
+}
+
+// KeyRotationServer defines model for KeyRotationServer.
+type KeyRotationServer struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+
+	// Note Why the server still has the old key. Empty otherwise.
+	Note string `json:"note"`
+
+	// State rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+	State KeyRotationServerState `json:"state"`
+}
+
+// KeyRotationServerState rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+type KeyRotationServerState string
+
 // Listener defines model for Listener.
 type Listener = proto.Listener
 
@@ -2923,6 +2979,9 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// FinishKeyRotationJSONRequestBody defines body for FinishKeyRotation for application/json ContentType.
+type FinishKeyRotationJSONRequestBody = KeyRotationFinish
+
 // AcceptShareLinkJSONRequestBody defines body for AcceptShareLink for application/json ContentType.
 type AcceptShareLinkJSONRequestBody = AcceptShareRequest
 
@@ -4023,6 +4082,30 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /settings/ssh-key (the `GetSSHKey` operationId).
 	GetSSHKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	//
+	// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+	GetKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	//
+	// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+	StartKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishKeyRotationWithBody Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotation(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevokeShareLink Revoke a pending share link
 	//
@@ -6734,6 +6817,70 @@ func (c *Client) DeleteVulnException(ctx context.Context, serverId ServerId, exc
 // Corresponds with GET /settings/ssh-key (the `GetSSHKey` operationId).
 func (c *Client) GetSSHKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSSHKeyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+//
+// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+func (c *Client) GetKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetKeyRotationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+//
+// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+func (c *Client) StartKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartKeyRotationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishKeyRotationWithBody Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *Client) FinishKeyRotationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishKeyRotationRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *Client) FinishKeyRotation(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishKeyRotationRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -11673,6 +11820,100 @@ func NewGetSSHKeyRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetKeyRotationRequest constructs an http.Request for the GetKeyRotation method
+func NewGetKeyRotationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStartKeyRotationRequest constructs an http.Request for the StartKeyRotation method
+func NewStartKeyRotationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewFinishKeyRotationRequest calls the generic FinishKeyRotation builder with application/json body
+func NewFinishKeyRotationRequest(server string, body FinishKeyRotationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFinishKeyRotationRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewFinishKeyRotationRequestWithBody constructs an http.Request for the FinishKeyRotation method, with any body, and a specified content type
+func NewFinishKeyRotationRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation/finish")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewRevokeShareLinkRequest constructs an http.Request for the RevokeShareLink method
 func NewRevokeShareLinkRequest(server string, linkId int64) (*http.Request, error) {
 	var err error
@@ -13103,6 +13344,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /settings/ssh-key (the `GetSSHKey` operationId).
 	GetSSHKeyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSSHKeyResponse, error)
+
+	// GetKeyRotationWithResponse The SSH key rotation and the servers it covers (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+	GetKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetKeyRotationResponse, error)
+
+	// StartKeyRotationWithResponse Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+	StartKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartKeyRotationResponse, error)
+
+	// FinishKeyRotationWithBodyWithResponse Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error)
+
+	// FinishKeyRotationWithResponse Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithResponse(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error)
 
 	// RevokeShareLinkWithResponse Revoke a pending share link
 	//
@@ -18768,6 +19037,150 @@ func (r GetSSHKeyResponse) ContentType() string {
 	return ""
 }
 
+type GetKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetKeyRotationResponse) GetJSON200() *KeyRotation {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r StartKeyRotationResponse) GetJSON202() *KeyRotation {
+	return r.JSON202
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r StartKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FinishKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FinishKeyRotationResponse) GetJSON200() *KeyRotation {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r FinishKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FinishKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FinishKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FinishKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FinishKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RevokeShareLinkResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21201,6 +21614,58 @@ func (c *ClientWithResponses) GetSSHKeyWithResponse(ctx context.Context, reqEdit
 		return nil, err
 	}
 	return ParseGetSSHKeyResponse(rsp)
+}
+
+// GetKeyRotationWithResponse The SSH key rotation and the servers it covers (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+func (c *ClientWithResponses) GetKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetKeyRotationResponse, error) {
+	rsp, err := c.GetKeyRotation(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetKeyRotationResponse(rsp)
+}
+
+// StartKeyRotationWithResponse Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+func (c *ClientWithResponses) StartKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartKeyRotationResponse, error) {
+	rsp, err := c.StartKeyRotation(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartKeyRotationResponse(rsp)
+}
+
+// FinishKeyRotationWithBodyWithResponse Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *ClientWithResponses) FinishKeyRotationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error) {
+	rsp, err := c.FinishKeyRotationWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishKeyRotationResponse(rsp)
+}
+
+// FinishKeyRotationWithResponse Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *ClientWithResponses) FinishKeyRotationWithResponse(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error) {
+	rsp, err := c.FinishKeyRotation(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishKeyRotationResponse(rsp)
 }
 
 // RevokeShareLinkWithResponse Revoke a pending share link
@@ -25162,6 +25627,105 @@ func ParseGetSSHKeyResponse(rsp *http.Response) (*GetSSHKeyResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest SSHKey
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetKeyRotationResponse parses an HTTP response from a GetKeyRotationWithResponse call
+func ParseGetKeyRotationResponse(rsp *http.Response) (*GetKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyRotation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartKeyRotationResponse parses an HTTP response from a StartKeyRotationWithResponse call
+func ParseStartKeyRotationResponse(rsp *http.Response) (*StartKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest KeyRotation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFinishKeyRotationResponse parses an HTTP response from a FinishKeyRotationWithResponse call
+func ParseFinishKeyRotationResponse(rsp *http.Response) (*FinishKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FinishKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyRotation
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

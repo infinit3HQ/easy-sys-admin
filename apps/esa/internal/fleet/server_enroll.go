@@ -168,7 +168,7 @@ func (s *Service) EnrollScript(ctx context.Context, token string) (string, error
 	if err != nil {
 		return "", err
 	}
-	k, err := s.accountKey(ctx, tok.AccountID)
+	k, err := s.newestLoginKey(ctx, tok.AccountID)
 	if err != nil {
 		return "", err
 	}
@@ -274,7 +274,10 @@ func (s *Service) CompleteEnrollment(ctx context.Context, token, hostKey string)
 		res = tx.Model(&store.Server{}).Where("id = ? AND enrollment <> 'ready'", srv.ID).Updates(map[string]any{
 			"host_key": remote.MarshalKey(k), "host_key_fingerprint": remote.Fingerprint(k),
 			"host_key_accepted_by": tok.CreatedBy, "host_key_accepted_at": now,
-			"enrollment": "ready", "updated_at": now,
+			// The script may have been downloaded before a key rotation
+			// started, so which login key it installed is not known. A
+			// running rotation moves the server to the new key.
+			"enrollment": "ready", "login_key_fingerprint": "", "key_rotation_note": "", "updated_at": now,
 		})
 		if res.Error != nil {
 			return res.Error

@@ -122,6 +122,8 @@ type Service struct {
 
 	signerMu sync.Mutex
 	signers  map[int64]*accountSigner
+	// loginSigners caches rotated login keys by AccountLoginKey id.
+	loginSigners map[int64]*accountSigner
 
 	// serverLocks serialises maintenance runs per server.
 	serverLocks sync.Map // int64 -> *sync.Mutex
@@ -168,7 +170,7 @@ func New(baseCtx context.Context, d Deps) *Service {
 		rawRetention:    orDefault(d.MetricsRawRetention, defaultRawRetention),
 		hourlyRetention: orDefault(d.MetricsHourlyRetention, defaultHourlyRetention),
 		now:             func() time.Time { return time.Now().UTC() }, baseCtx: baseCtx,
-		signers: map[int64]*accountSigner{},
+		signers: map[int64]*accountSigner{}, loginSigners: map[int64]*accountSigner{},
 	}
 }
 

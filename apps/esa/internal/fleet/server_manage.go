@@ -223,7 +223,8 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 	if err != nil {
 		return ServerView{}, err
 	}
-	k, err := s.accountKey(ctx, srv.AccountID)
+	// The newest login key: during a key rotation, the new one.
+	k, err := s.newestLoginKey(ctx, srv.AccountID)
 	if err != nil {
 		return ServerView{}, err
 	}
@@ -238,7 +239,7 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 		return ServerView{}, &UnavailableError{Message: "install failed: " + installErrorText(err)}
 	}
 	if err := s.db.WithContext(ctx).Model(&store.Server{}).Where("id = ?", srv.ID).
-		Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "updated_at": s.now()}).Error; err != nil {
+		Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "login_key_fingerprint": k.fingerprint, "key_rotation_note": "", "updated_at": s.now()}).Error; err != nil {
 		return ServerView{}, err
 	}
 	s.audit(ctx, nil, a, "server.reinstall_helper", srv.Name, nil)
