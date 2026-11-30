@@ -44,6 +44,10 @@ Outbound transport supports systemd Linux hosts on amd64 and arm64 with outgoing
 
 There is no queued implementation item in this roadmap. New requirements belong in a new row with a concrete supported scope.
 
+## Operator workflows after the initial roadmap
+
+Implemented clickable board counts, first-report enrollment progress, and package-scoped patch drafts from security notices. [status.md](status.md) records the supported scope.
+
 ## Not planned
 
 A general firewall solver, an exploit scanner, a backup engine, key revocation on servers, a directory or HR sync, and any claim of complete discovery, compliance, or "secure".

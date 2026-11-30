@@ -123,7 +123,7 @@ func toServer(v fleet.ServerView) Server {
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }
 
 func toServerDetail(v fleet.ServerView) ServerDetail {
-	return ServerDetail{Server: toServer(v), Snapshot: v.Snapshot, PendingUpdates: v.Updates}
+	return ServerDetail{AgentSeenAt: v.AgentSeenAt, Server: toServer(v), Snapshot: v.Snapshot, PendingUpdates: v.Updates}
 }
 
 func toOverview(ov fleet.Overview) FleetOverview {
@@ -238,6 +238,12 @@ func toIncident(v fleet.IncidentView) Incident {
 		Id: v.ID, ServerId: v.ServerID, ServerName: v.ServerName, Kind: v.Kind, Subject: v.Subject, AssigneeId: v.AssigneeID, AssigneeName: optional(v.AssigneeName),
 		State: IncidentState(v.State), Message: v.Message, NextStep: v.NextStep, FirstSeen: v.FirstSeen, LastSeen: v.LastSeen, AckedAt: v.AckedAt, CanReview: v.CanReview, CanHold: v.CanHold,
 		ResolvedAt: v.ResolvedAt, Recurrences: ptrTo(v.Recurrences), Note: ptrTo(v.Note), SnoozeUntil: v.Until, SnoozeReason: ptrTo(v.Reason),
+	}
+	if v.PatchPackages != nil {
+		out.PatchPackages = &v.PatchPackages
+	}
+	if v.PatchPlan != nil {
+		out.PatchPlan = ptrTo(toPlan(*v.PatchPlan))
 	}
 	if v.Events != nil {
 		events := make([]IncidentEvent, 0, len(v.Events))

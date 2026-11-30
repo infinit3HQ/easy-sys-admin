@@ -11,7 +11,7 @@ Each ready server is polled about once a minute. The snapshot includes CPU, memo
 
 Samples are kept 48 hours by default. Hourly averages are kept 90 days. Charts for a short window use the raw samples. Longer windows use the hourly averages. A server that stops answering is polled every 5 minutes instead of every minute. The TCP connect gives up after 5 seconds.
 
-The board loads the servers in the current space every 15 seconds. A server whose helper is too old to collect the exposure summary is counted at the top of the board.
+The board loads the servers in the current space every 15 seconds. Select a status count to see those servers and their reasons. Select Servers to see all statuses. A server whose helper is too old to collect the exposure summary is counted at the top of the board.
 
 Each server can carry a short note. It stays in the control plane and is shown on the board. It is not sent to the machine.
 
@@ -20,6 +20,8 @@ On a server's status tab, the fullest disk can show about how many days it has u
 ## Updates
 
 The pending list splits security updates from the rest. Held packages are shown.
+
+On an overdue security update notice, choose **Draft patch plan** to propose the packages that reached the alert threshold on that server. A known-exploited advisory offers the same action when a fresh host scan identifies an installed Debian or RPM package and its pending version contains a listed fix. Debian candidates may be newer than the fixed version. RPM candidates must match the listed version. Held packages are excluded. The notice shows the plan, its approvals and its run result. A fresh package check or scan resolves the notice when the finding clears.
 
 An update run installs security updates only, or all pending updates, in batches. The group's batch size is how many servers are upgraded at the same time. The failure limit stops the run after that many servers fail. The rest are skipped. The default is one server at a time, and stop at the first failure. The server that hosts the control plane is always in a batch of its own.
 

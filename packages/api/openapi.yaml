@@ -1890,6 +1890,26 @@ paths:
               schema: { $ref: '#/components/schemas/Incident' }
         default: { $ref: '#/components/responses/Error' }
 
+  /incidents/{incidentId}/patch-plan:
+    parameters:
+      - $ref: '#/components/parameters/IncidentId'
+    post:
+      operationId: draftIncidentPatchPlan
+      tags: [alerts]
+      summary: Draft a package update for a notice in the owning space
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IncidentPatchRequest' }
+      responses:
+        '200':
+          description: The newly submitted plan or the plan already linked to the notice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixPlan' }
+        default: { $ref: '#/components/responses/Error' }
+
   /incidents/{incidentId}/assignee:
     parameters:
       - $ref: '#/components/parameters/IncidentId'
@@ -3293,6 +3313,7 @@ components:
       type: object
       required: [server]
       properties:
+        agentSeenAt: { type: string, format: date-time, description: Last authenticated outbound contact before the first status report. }
         server: { $ref: '#/components/schemas/Server' }
         snapshot:
           type: object
@@ -4284,6 +4305,17 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/Alert' } }
 
+    IncidentPatchRequest:
+      type: object
+      required: [packages]
+      properties:
+        previousPlanId: { type: integer, format: int64, description: Send the current linked plan ID to replace an inactive plan. A missing or stale ID returns the linked plan. An active or executing plan is always reused. }
+        packages:
+          type: array
+          minItems: 1
+          items: { type: string }
+          description: The package names shown on the notice. Changed evidence requires a fresh review.
+
     Incident:
       type: object
       required: [id, serverId, serverName, kind, subject, state, message, nextStep, firstSeen, lastSeen, canReview, canHold]
@@ -4291,6 +4323,12 @@ components:
         id: { type: integer, format: int64 }
         serverId: { type: integer, format: int64 }
         serverName: { type: string }
+        patchPackages:
+          type: array
+          items: { type: string }
+          description: Available host package fixes this caller may propose. Only returned on the notice detail.
+        patchPlan:
+          $ref: '#/components/schemas/FixPlan'
         assigneeId: { type: integer, format: int64, nullable: true, description: Assigned member. Hidden from other spaces. }
         assigneeName: { type: string, description: Assigned member display name. Hidden from other spaces. }
         canHold: { type: boolean, description: Whether this notice can be snoozed or accepted as a risk. Critical and access-change notices cannot. }

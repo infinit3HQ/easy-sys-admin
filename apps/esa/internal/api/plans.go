@@ -183,3 +183,18 @@ func (h *Handlers) CancelPlan(ctx context.Context, req CancelPlanRequestObject) 
 	}
 	return CancelPlan200JSONResponse(toPlan(v)), nil
 }
+
+func (h *Handlers) DraftIncidentPatchPlan(ctx context.Context, req DraftIncidentPatchPlanRequestObject) (DraftIncidentPatchPlanResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "packages", Message: "is required"}
+	}
+	v, err := h.fleet.DraftIncidentPatchPlan(ctx, a, req.IncidentId, req.Body.Packages, req.Body.PreviousPlanId)
+	if err != nil {
+		return nil, err
+	}
+	return DraftIncidentPatchPlan200JSONResponse(toPlan(v)), nil
+}

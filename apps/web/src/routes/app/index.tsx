@@ -41,13 +41,25 @@ function needsReinstall(s: Server) {
   )
 }
 
+const statusFilters = [
+  ['servers', 'Servers', undefined],
+  ['ok', 'OK', 'ok'],
+  ['warning', 'Warning', 'warn'],
+  ['failing', 'Failing', 'fail'],
+  ['unreachable', 'Unreachable', 'down'],
+  ['pending', 'Pending', undefined],
+] as const
+
 function Board() {
   const { data } = useSuspenseQuery(q.overview())
   const { canAct } = useRole()
   const [onlyReinstall, setOnlyReinstall] = useState(false)
+  const [status, setStatus] = useState<Server['status'] | 'servers'>('servers')
   const t = data.totals
   const reinstall = data.servers.filter(needsReinstall)
-  const servers = onlyReinstall ? reinstall : data.servers
+  const servers = (onlyReinstall ? reinstall : data.servers).filter(
+    (s) => status === 'servers' || s.status === status,
+  )
 
   return (
     <div>
@@ -74,28 +86,30 @@ function Board() {
         className="mb-6 grid animate-rise grid-cols-3 gap-x-4 gap-y-5 p-4 sm:p-5 lg:grid-cols-6"
         style={{ animationDelay: '60ms' }}
       >
-        <Stat
-          label="Servers"
-          value={t.servers}
-          sub={plural(t.groups, 'group')}
-        />
-        <Stat label="OK" value={t.ok} tone={t.ok ? 'ok' : undefined} />
-        <Stat
-          label="Warning"
-          value={t.warning}
-          tone={t.warning ? 'warn' : undefined}
-        />
-        <Stat
-          label="Failing"
-          value={t.failing}
-          tone={t.failing ? 'fail' : undefined}
-        />
-        <Stat
-          label="Unreachable"
-          value={t.unreachable}
-          tone={t.unreachable ? 'down' : undefined}
-        />
-        <Stat label="Pending" value={t.pending} />
+        {statusFilters.map(([key, label, tone]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={status === key}
+            aria-label={
+              key === 'servers'
+                ? `Show all servers, ${t.servers} servers in ${plural(t.groups, 'group')}`
+                : `Show ${label.toLowerCase()} servers, ${t[key]}`
+            }
+            onClick={() => setStatus(key)}
+            className={cn(
+              'rounded-md border border-transparent p-2 text-left hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-amber',
+              status === key && 'border-amber/60 bg-amber/5',
+            )}
+          >
+            <Stat
+              label={label}
+              value={t[key]}
+              tone={t[key] ? tone : undefined}
+              sub={key === 'servers' ? plural(t.groups, 'group') : undefined}
+            />
+          </button>
+        ))}
       </Card>
 
       {reinstall.length > 0 && (
@@ -123,13 +137,29 @@ function Board() {
             )
           }
         >
-          Add a server with a one-time sudo login, or get a command to paste on
-          it. The control plane installs a small helper and starts watching it
-          within a minute.
+          Paste a one-time command on a server ESA can reach over SSH. For a
+          private server with outgoing HTTPS, choose the outbound agent.
         </Empty>
       ) : servers.length === 0 ? (
-        <Empty title="No server needs a reinstall">
-          Every installed helper has the actions this control plane uses.
+        <Empty
+          title="No servers match these filters"
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStatus('servers')
+                setOnlyReinstall(false)
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        >
+          {status === 'servers'
+            ? 'Showing all statuses.'
+            : `Showing ${status} servers.`}{' '}
+          {onlyReinstall &&
+            'Only servers that need a helper reinstall are included.'}
         </Empty>
       ) : (
         <div className="animate-rise" style={{ animationDelay: '120ms' }}>
@@ -197,6 +227,7 @@ function why(s: Server): string {
   if (s.hostKeyMismatch) return 'host key changed: paused'
   if (reasons.length) return reasons.join(' · ')
   if (s.enrollment === 'pending') return 'waiting for enroll command'
+  if (s.status === 'pending') return 'waiting for first status report'
   return 'all clear'
 }
 

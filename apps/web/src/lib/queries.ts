@@ -233,6 +233,7 @@ export const q = {
   incident: (id: number) =>
     queryOptions({
       queryKey: ['incidents', 'one', id],
+      refetchInterval: LIVE,
       queryFn: () =>
         call(
           api().GET('/incidents/{incidentId}', {
