@@ -39,6 +39,7 @@ write actions:
   container --name C --action start|stop|restart [--confirm NAME] [--protect a,b]
   container-update --name C [--confirm NAME] [--protect a,b]
   reboot
+  set-control-key --keys KEY[,KEY]   replace the esa key file with one or two ssh-ed25519 keys (base64 key data)
   uninstall   remove the esa user, its sudo rule, and this helper
 
 ssh-dispatch is the esa key's forced command. It runs as the esa user and
@@ -119,6 +120,7 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 		lines       = fs.Int("lines", 200, "")
 		priority    = fs.Int("priority", -1, "")
 		grep        = fs.String("grep", "", "")
+		keys        = fs.String("keys", "", "")
 	)
 	if err := fs.Parse(args); err != nil {
 		return nil, &hostops.BadRequestError{Reason: err.Error()}
@@ -193,6 +195,8 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 		return h.Inventory(ctx)
 	case "reboot":
 		return map[string]bool{"scheduled": true}, h.Reboot(ctx)
+	case "set-control-key":
+		return h.SetControlKeys(hostops.ControlKeyArgs(*keys))
 	case "uninstall":
 		return map[string]bool{"scheduled": true}, h.Uninstall(ctx)
 	}

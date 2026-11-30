@@ -104,6 +104,7 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 
 - `container-update` refuses compose files others can write, and the `authorized_keys` audit does not follow a `~/.ssh` link that leads outside the home (`TestContainerUpdateRefusesFilesOthersCanWrite`, `TestAuthorizedKeysRefusesLinkedSSHDirectory`). The SSH installer checks the helper and its own script by hash on root-owned copies.
 - The helper refuses a protected, network or power unit under any of its alias names (`TestServiceActionRefusesAliasesOfProtectedUnits`), and refuses `upgrade-exec` over SSH.
+- An owner can rotate the account's SSH key from the settings page. Each SSH server gets the old and the new key, esa logs in with only the new key, and then the old key is removed. Servers it cannot reach or whose helper lacks `set-control-key` keep the old key and are listed. Finishing needs every server, or a forced finish. The flow resumes after a restart and runs in one control plane at a time (`TestKeyRotationMovesServersAndRetiresTheOldKey`, `TestKeyRotationResumesAfterRestartAndHonoursTheLock`, `TestKeyRotationKeepsTheOldKeyWhenTheNewOneFails`). The `set-control-key` file rules are in `TestSetControlKeys*`. Tested against in-process SSH servers and a fixture directory, not yet on a real server. The original account key still signs outbound agent commands.
 
 - A sudo login kept with `keepLogin` expires after `ESA_KEPT_LOGIN_TTL` (default `24h`). An expired login is never used, a job deletes it every minute with a `server.kept_login_expire` audit entry, and an admin can delete it sooner from the server's settings tab. Logins kept before this change expire one TTL after upgrade. Only admins of the owning organization see whether a login is kept (`TestKeptLoginExpires`, `TestDeleteKeptLogin`, `TestKeptLoginHiddenFromViewersAndShares`, `TestMigrateBackfillsKeptLoginExpiry`).
 
@@ -134,6 +135,8 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - On a run shared with another organization, the overall status can reflect servers that organization cannot see.
 - RHEL-family releases other than Rocky Linux 9. A Rocky VM reboot and an external production deployment on Rocky have not been verified.
 - A new helper action needs a helper reinstall on older servers. The server page lists what a reinstall would add.
+- One SSH key per server. Every server of an account accepts the same key; rotation replaces it on all of them at once.
+- Rotating the key that signs outbound agent commands. Agents pin it, so SSH key rotation leaves it in place.
 
 ## Helper compatibility, key rotation, and multiple processes
 

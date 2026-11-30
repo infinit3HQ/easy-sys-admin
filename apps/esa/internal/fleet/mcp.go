@@ -3,7 +3,6 @@ package fleet
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/store"
 )
@@ -48,15 +47,6 @@ func (s *Service) ownerAllowsMCPWrite(ctx context.Context, a Actor, groupID *int
 	}
 	if len(allow) != 1 || !allow[0] {
 		return &MCPReadOnlyError{Owner: true}
-	}
-	return nil
-}
-
-// recentSignIn requires a person in the web app whose session started in
-// the last 15 minutes.
-func (s *Service) recentSignIn(a Actor, message string) error {
-	if !a.isPerson() || a.SignedInAt == nil || s.now().Sub(*a.SignedInAt) > 15*time.Minute || a.SignedInAt.After(s.now().Add(time.Minute)) {
-		return &ConflictError{Code: "reauth_required", Message: message}
 	}
 	return nil
 }

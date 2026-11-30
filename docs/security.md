@@ -8,12 +8,13 @@ This document describes how easy-sys-admin protects the control plane, the peopl
 
 `crypto.Box` in `apps/esa/internal/crypto/secretbox.go` seals secrets with AES-256-GCM under a key from `ESA_MASTER_KEY`. Each secret is bound to the row it belongs to: the context string is used as GCM additional data, so a ciphertext copied into another row does not decrypt.
 
-| Secret                                                                             | Table                | Context             |
-| ---------------------------------------------------------------------------------- | -------------------- | ------------------- |
-| The account's ed25519 SSH private key                                              | `account_keys`       | `account_key:<id>`  |
-| A sudo login kept with `keepLogin`                                                 | `server_credentials` | `server_login:<id>` |
-| Notification channel configuration (URLs, tokens, webhook secrets, SMTP passwords) | `notify_channels`    | `channel:<id>`      |
-| A user's authenticator app (TOTP) secret                                           | `user_totps`         | `totp:<user id>`    |
+| Secret                                                                             | Table                | Context                                        |
+| ---------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
+| The account's ed25519 SSH private key                                              | `account_keys`       | `account_key:<id>`                             |
+| A rotated or pending SSH login key                                                 | `account_login_keys` | `account_login_key:<account id>:<fingerprint>` |
+| A sudo login kept with `keepLogin`                                                 | `server_credentials` | `server_login:<id>`                            |
+| Notification channel configuration (URLs, tokens, webhook secrets, SMTP passwords) | `notify_channels`    | `channel:<id>`                                 |
+| A user's authenticator app (TOTP) secret                                           | `user_totps`         | `totp:<user id>`                               |
 
 ### Kept sudo logins
 
@@ -40,7 +41,7 @@ A sealed value looks like `v1:<key id>:<base64 of nonce and ciphertext>`. The ke
 3. Run `esa reseal`. `--dry-run` counts rows and writes nothing.
 4. When the command says live rows are sealed with the current key, remove `<old>` from `ESA_MASTER_KEY` and start the control plane again.
 
-A row that cannot be opened is left unchanged, and the command exits with an error so the old key stays until you fix that row. Running it again is safe. A database backup taken before the re-seal still needs the old key. This does not rotate the SSH key on a server, and it does not prove an old copy of the key was destroyed. It is not tied to one user, one organization, or a maintenance plan. There is no API or MCP call for it, because one re-seal rewrites sealed secrets for every account on this control plane.
+A row that cannot be opened is left unchanged, and the command exits with an error so the old key stays until you fix that row. Running it again is safe. A database backup taken before the re-seal still needs the old key. This does not rotate the SSH key on servers (see [Rotating the SSH key](#rotating-the-ssh-key)), and it does not prove an old copy of the key was destroyed. It is not tied to one user, one organization, or a maintenance plan. There is no API or MCP call for it, because one re-seal rewrites sealed secrets for every account on this control plane.
 
 ### Hashed tokens
 
@@ -299,6 +300,14 @@ The `*` lets the `esa` user pass any arguments to one binary. It does not let it
 
 Anyone who can act as the `esa` user can run every helper action, the same as the control plane can. The action list is the boundary. Debian's `staff` group can write `/usr/local/lib` (see Known limits below).
 
+### Rotating the SSH key
+
+An owner signed in to the web app within the last 15 minutes can replace the account's SSH key from the settings page. esa adds the new key next to the old one on each SSH server, logs in with only the new key to check it, then removes the old key. A server it cannot reach, or whose helper is too old, keeps the old key and is listed. Finishing retires the old key; forcing a finish with servers left makes those servers unreachable until their helper is reinstalled. Each step is audited as `key.rotate_start`, `key.rotate_server`, and `key.rotate_finish`. The steps and the failure cases are in [server-helper.md](server-helper.md#rotating-the-key).
+
+The helper action that does this, `set-control-key`, does not give the esa key more power. It writes only the esa user's own key file and builds each line itself with the fixed `restrict` and forced-command options, from ssh-ed25519 key data that it checks. So the key can only be replaced with another key that is limited the same way. The esa user cannot write that file or its directories, and the helper refuses them when they are links or not owned by root.
+
+The original account key still signs outbound agent commands after a rotation, because agents pin it, so it stays sealed in the database. A rotation protects SSH logins, not agent signatures (see Known limits).
+
 ## Teams and sharing
 
 Every account-owned query starts from the caller's account, and one visibility helper adds what is shared with it. Organization roles are `owner`, `admin`, and `viewer`, and new members start as viewers.
@@ -317,6 +326,7 @@ Recorded actions include:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-in and accounts | `auth.sign_in`, `auth.sign_up`, `auth.totp_setup`, `auth.totp_enable`, `auth.totp_disable`, `auth.totp_verify`, `auth.totp_failed`, `auth.recovery_codes_regenerate`, `org.require_two_factor`, `account.create`, `session.switch_account`, `org.create`, `org.rename`, `org.rename_team`, `org.delete`                                                                                                                                                                                     |
 | Servers              | `server.probe`, `server.add`, `server.enroll_start`, `server.enroll_token`, `server.enroll_complete`, `server.update`, `server.delete`, `server.reinstall_helper`, `server.accept_host_key`, `server.host_key_mismatch`, `server.read_logs`, `server.exposure`                                                                                                                                                                                                                              |
+| SSH key              | `key.rotate_start`, `key.rotate_server`, `key.rotate_finish`                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Operations           | `run.start`, `service.<action>`, `container.<action>`, `container.update`, `plan.propose`, `plan.approve`, `plan.reject`, `plan.execute`, `plan.invalidate`, `plan.cancel`                                                                                                                                                                                                                                                                                                                  |
 | Settings             | `group.*`, `alert_rule.update`, `channel.*`, `cert.add`, `cert.delete`, `token.create`, `token.revoke`, `digest.sent`, `incident.acknowledge`, `incident.snooze`, `incident.accept`, `routing.update`, `delivery.retry`, `identity.save`, `run.gate`, `key.label`, `key.baseline`, `access.baseline`, `key.exception`, `key.exception.delete`, `maintenance.create`, `maintenance.delete`, `dataset.create`, `dataset.delete`, `recovery.submit`, `vuln.exception`, `vuln.exception.delete` |
 | Teams and sharing    | `team.create`, `team.update`, `team.delete`, `team.add_member`, `team.remove_member`, `member.role`, `member.remove`, `member.leave`, `invite.create`, `invite.revoke`, `invite.accept`, `share.link_create`, `share.link_revoke`, `share.accept`, `share.update`, `share.remove`                                                                                                                                                                                                           |
@@ -369,6 +379,8 @@ These items came out of a review of the code and the deploy pipeline. Each has a
 - **Two-factor lockout.** Someone who knows a user's password can use up that user's code attempts and keep them out of the code step for up to 15 minutes.
 - **OIDC providers.** esa links a provider sign-in to an existing account by a verified email address. It trusts the provider's `email_verified` claim, so use only providers that verify addresses.
 - **Agent credential lifetime.** An agent credential lasts a year and is a bearer token until rotated.
+- **Agent signing key.** Rotating the SSH key does not change the key that signs outbound agent commands, because agents pin it at install. Someone who has a copy of that key could still sign agent commands. They would also need to get those commands to an agent, which only polls the control plane over HTTPS.
+- **One SSH key per account.** Every server of an account accepts the same key. Rotation replaces it on all of them; a separate key per server is not built yet.
 - **Debian `staff` group.** On Debian-family hosts members of `staff` can write `/usr/local/lib`, where the helper lives. They are already close to root on such hosts.
 - **Prompt injection through MCP after an owner allows changes.** Changes through MCP are refused until an owner turns on "Allow MCP to make changes". After that, text in logs and other tool results can still steer an agent into starting a run. Have your client ask a person before it starts a run. See [mcp.md](mcp.md).
 - **Tokens never used through MCP.** A token made without "For an MCP client" and never sent through `/mcp` is a normal API token. If you paste such a token into an agent that calls `/api` itself, the MCP setting does not apply to it. Give agents tokens made for MCP.

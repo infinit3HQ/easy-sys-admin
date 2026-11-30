@@ -16,6 +16,24 @@ type AccountKey struct {
 	Account Account `gorm:"constraint:OnDelete:CASCADE"`
 }
 
+// AccountLoginKey is an SSH key the control plane logs in to servers with
+// once the account's login key has been rotated. "current" is the key
+// servers should have; "pending" is the next key while a rotation runs.
+// Without a current row, the AccountKey is the login key. The AccountKey
+// keeps signing outbound agent commands either way, because agents pin it.
+// PrivateKeyEnc is sealed with crypto.Box.
+type AccountLoginKey struct {
+	ID            int64     `gorm:"primaryKey"`
+	AccountID     int64     `gorm:"not null;uniqueIndex:account_login_keys_state_key,priority:1"`
+	State         string    `gorm:"not null;uniqueIndex:account_login_keys_state_key,priority:2;check:account_login_keys_state_check,state IN ('current','pending')"`
+	PublicKey     string    `gorm:"not null"` // authorized_keys format
+	Fingerprint   string    `gorm:"not null"`
+	PrivateKeyEnc string    `gorm:"not null"`
+	CreatedAt     time.Time `gorm:"not null"`
+
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
+}
+
 // Group is a set of servers that share a maintenance policy.
 type Group struct {
 	ID        int64  `gorm:"primaryKey"`
@@ -100,6 +118,13 @@ type Server struct {
 
 	// LastScanAttemptAt rotates the automatic scan budget across unreachable servers.
 	LastScanAttemptAt *time.Time
+
+	// LoginKeyFingerprint is the account login key this server is known to
+	// let in. Empty means the current login key.
+	LoginKeyFingerprint string `gorm:"not null;default:''"`
+	// KeyRotationNote says why a key rotation left this server on the old
+	// key. Empty when nothing needs attention.
+	KeyRotationNote string `gorm:"not null;default:''"`
 
 	CreatedAt time.Time `gorm:"not null"`
 	UpdatedAt time.Time `gorm:"not null"`

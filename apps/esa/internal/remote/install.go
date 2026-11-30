@@ -35,7 +35,7 @@ func InstallScript(accountPublicKey string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("account key: %w", err)
 	}
-	keyLine := `restrict,command="` + proto.HelperPath + ` ssh-dispatch" ` + MarshalKey(k) + " esa-control-plane"
+	keyLine := proto.ControlKeyOptions + " " + MarshalKey(k) + " " + proto.ControlKeyComment
 	return `set -eu
 umask 022
 src="$1"

@@ -288,6 +288,16 @@ export const q = {
       queryFn: () => call(api().GET('/settings/ssh-key')),
       staleTime: Infinity,
     }),
+  keyRotation: () =>
+    queryOptions({
+      queryKey: ['ssh-key', 'rotation'],
+      queryFn: () => call(api().GET('/settings/ssh-key/rotation')),
+      // Poll while servers are still being moved to the new key.
+      refetchInterval: (query) =>
+        query.state.data?.servers.some((s) => s.state === 'waiting')
+          ? 3000
+          : false,
+    }),
   org: () =>
     queryOptions({
       queryKey: ['org'],

@@ -545,6 +545,54 @@ func (h *Handlers) GetSSHKey(ctx context.Context, _ GetSSHKeyRequestObject) (Get
 	return GetSSHKey200JSONResponse{PublicKey: pub, Fingerprint: fp}, nil
 }
 
+func toKeyRotation(v fleet.KeyRotationView) KeyRotation {
+	out := KeyRotation{Active: v.Active, StartedAt: v.StartedAt, Current: SSHKey{PublicKey: v.Current.PublicKey, Fingerprint: v.Current.Fingerprint}, Servers: []KeyRotationServer{}}
+	if v.Next != nil {
+		out.Next = &SSHKey{PublicKey: v.Next.PublicKey, Fingerprint: v.Next.Fingerprint}
+	}
+	for _, srv := range v.Servers {
+		out.Servers = append(out.Servers, KeyRotationServer{Id: srv.ID, Name: srv.Name, State: KeyRotationServerState(srv.State), Note: srv.Note})
+	}
+	return out
+}
+
+func (h *Handlers) GetKeyRotation(ctx context.Context, _ GetKeyRotationRequestObject) (GetKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.GetKeyRotation(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return GetKeyRotation200JSONResponse(toKeyRotation(v)), nil
+}
+
+func (h *Handlers) StartKeyRotation(ctx context.Context, _ StartKeyRotationRequestObject) (StartKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.StartKeyRotation(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return StartKeyRotation202JSONResponse(toKeyRotation(v)), nil
+}
+
+func (h *Handlers) FinishKeyRotation(ctx context.Context, req FinishKeyRotationRequestObject) (FinishKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	force := req.Body != nil && req.Body.Force != nil && *req.Body.Force
+	v, err := h.fleet.FinishKeyRotation(ctx, a, force)
+	if err != nil {
+		return nil, err
+	}
+	return FinishKeyRotation200JSONResponse(toKeyRotation(v)), nil
+}
+
 func (h *Handlers) GetIncident(ctx context.Context, req GetIncidentRequestObject) (GetIncidentResponseObject, error) {
 	a, err := actor(ctx)
 	if err != nil {

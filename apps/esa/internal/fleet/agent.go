@@ -47,6 +47,15 @@ func (s *Service) agentAdmin(ctx context.Context, a Actor) error {
 	return s.member(ctx, a)
 }
 
+// recentSignIn requires a person who signed in to the web app within the
+// last 15 minutes. Tokens and older sessions get reauth_required.
+func (s *Service) recentSignIn(a Actor, message string) error {
+	if !a.isPerson() || a.SignedInAt == nil || s.now().Sub(*a.SignedInAt) > 15*time.Minute || a.SignedInAt.After(s.now().Add(time.Minute)) {
+		return &ConflictError{Code: "reauth_required", Message: message}
+	}
+	return nil
+}
+
 // CreateAgentServer registers an outbound-only server without an SSH key.
 func (s *Service) CreateAgentServer(ctx context.Context, a Actor, name string, groupID *int64) (int64, string, error) {
 	if err := s.agentAdmin(ctx, a); err != nil {

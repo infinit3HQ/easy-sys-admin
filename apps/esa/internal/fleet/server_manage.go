@@ -232,7 +232,8 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 	if err != nil {
 		return ServerView{}, err
 	}
-	k, err := s.accountKey(ctx, srv.AccountID)
+	// The newest login key: during a key rotation, the new one.
+	k, err := s.newestLoginKey(ctx, srv.AccountID)
 	if err != nil {
 		return ServerView{}, err
 	}
@@ -248,7 +249,7 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 	}
 	if err := s.store.InTx(ctx, func(q *store.Queries) error {
 		if err := q.Raw().WithContext(ctx).Model(&store.Server{}).Where("id = ?", srv.ID).
-			Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "updated_at": s.now()}).Error; err != nil {
+			Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "login_key_fingerprint": k.fingerprint, "key_rotation_note": "", "updated_at": s.now()}).Error; err != nil {
 			return err
 		}
 		var detail map[string]any

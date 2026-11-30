@@ -322,6 +322,11 @@ func (s *Service) DeleteOrganization(ctx context.Context, a Actor, confirm strin
 func (s *Service) forgetAccount(accountID int64, serverIDs []int64) {
 	s.signerMu.Lock()
 	delete(s.signers, accountID)
+	for id, k := range s.loginSigners {
+		if k.accountID == accountID {
+			delete(s.loginSigners, id)
+		}
+	}
 	s.signerMu.Unlock()
 	for _, id := range serverIDs {
 		if s.pool != nil {

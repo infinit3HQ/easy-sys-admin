@@ -14,6 +14,7 @@ func Models() []any {
 		&AuditEntry{},
 		&RetentionRun{},
 		&AccountKey{},
+		&AccountLoginKey{},
 		&Group{},
 		&Server{},
 		&ServerCredential{},

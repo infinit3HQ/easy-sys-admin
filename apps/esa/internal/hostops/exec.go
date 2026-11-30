@@ -76,6 +76,9 @@ type Host struct {
 	TrustedComposeOwner func(uid uint32) bool
 	// TrustedComposeGroup is the same for a group that may write them.
 	TrustedComposeGroup func(gid uint32) bool
+	// TrustedControlKeyOwner reports whether uid may own the esa user's
+	// key file and its directories. Nil trusts root only.
+	TrustedControlKeyOwner func(uid uint32) bool
 }
 
 // NewHost returns a Host for the real machine.

@@ -100,6 +100,7 @@ These are enforced in `hostops` and pinned by `hostops/safety_test.go`. Do not w
 - Protected containers (default prefixes `traefik`, `authentik`, `portainer`, `crowdsec`, or the server's own list) need `--confirm <exact name>` for actions and updates. Compose project and service names count as names.
 - `container-update` refuses containers not managed by docker compose.
 - `authorized_keys` reading skips FIFOs and symlinks.
+- `set-control-key` writes only `proto.ControlKeyFile`. It takes one or two keys, each the base64 data of an ssh-ed25519 key checked for its wire format, and builds every line with `proto.ControlKeyLine`, so the forced command, `restrict`, and the comment never come from input. It refuses a home, `.ssh`, or key file that is a link, not owned by root, or writable by group or others, and writes through a temporary file in the same directory with `O_EXCL`, fsync, and rename. The outbound agent refuses it.
 - `/etc/shadow` is read only to classify a password as locked, empty, or set. The hash is not returned, logged, or stored.
 - An authorized key's `command=` text is not returned. `from=` is. fail2ban jail names are checked before they are passed to `fail2ban-client`. CrowdSec decision addresses are counted and not returned.
 - Sudoers reads are regular files under `/etc/sudoers` and `/etc/sudoers.d` only. No symlink, no FIFO, size capped, and `#include` paths outside that directory are not followed.

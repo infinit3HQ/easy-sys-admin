@@ -26,6 +26,33 @@ const (
 	UserComment = "easy-sys-admin control plane"
 )
 
+// ControlKeyFile is the esa user's authorized_keys file. The install script
+// writes it, and set-control-key replaces it. Root owns it and its directory.
+const ControlKeyFile = UserHome + "/.ssh/authorized_keys"
+
+// ControlKeyOptions and ControlKeyComment surround every key in
+// ControlKeyFile. The options limit the key to the helper's forced command.
+const (
+	ControlKeyOptions = `restrict,command="` + HelperPath + ` ssh-dispatch"`
+	ControlKeyComment = "esa-control-plane"
+)
+
+// MaxControlKeys is how many keys set-control-key accepts: the current key
+// and, during a rotation, the next one.
+const MaxControlKeys = 2
+
+// ControlKeyLine is the authorized_keys line for one ed25519 key, given as
+// the base64 key data of its authorized_keys form.
+func ControlKeyLine(keyData string) string {
+	return ControlKeyOptions + " ssh-ed25519 " + keyData + " " + ControlKeyComment
+}
+
+// ControlKeys answers `esa-helper set-control-key`.
+type ControlKeys struct {
+	// Fingerprints are the SHA256 fingerprints of the keys now in the file.
+	Fingerprints []string `json:"fingerprints"`
+}
+
 // Envelope wraps every helper response.
 type Envelope struct {
 	OK       bool            `json:"ok"`

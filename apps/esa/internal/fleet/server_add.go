@@ -83,7 +83,8 @@ func (s *Service) AddServer(ctx context.Context, a Actor, in AddServerInput) (Se
 	if err := s.limitRate(a, "server.add"); err != nil {
 		return ServerView{}, err
 	}
-	k, err := s.accountKey(ctx, a.AccountID)
+	// During a key rotation the new key is installed, so the server is done.
+	k, err := s.newestLoginKey(ctx, a.AccountID)
 	if err != nil {
 		return ServerView{}, err
 	}
@@ -105,6 +106,7 @@ func (s *Service) AddServer(ctx context.Context, a Actor, in AddServerInput) (Se
 
 	now := s.now()
 	srv.Enrollment, srv.Arch, srv.HostsControlPlane = "ready", res.Arch, in.HostsControlPlane
+	srv.LoginKeyFingerprint = k.fingerprint
 	srv.HostKeyAcceptedBy, srv.HostKeyAcceptedAt = store.OptionalID(a.UserID), &now
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
 		tx := q.Raw()

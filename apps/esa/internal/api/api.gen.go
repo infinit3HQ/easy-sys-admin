@@ -488,6 +488,27 @@ func (e IncidentEventKind) Valid() bool {
 	}
 }
 
+// Defines values for KeyRotationServerState.
+const (
+	KeyRotationServerStateAttention KeyRotationServerState = "attention"
+	KeyRotationServerStateRotated   KeyRotationServerState = "rotated"
+	KeyRotationServerStateWaiting   KeyRotationServerState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the KeyRotationServerState enum.
+func (e KeyRotationServerState) Valid() bool {
+	switch e {
+	case KeyRotationServerStateAttention:
+		return true
+	case KeyRotationServerStateRotated:
+		return true
+	case KeyRotationServerStateWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlanBodyKind.
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
@@ -1825,6 +1846,41 @@ type KeyOccurrence struct {
 	User       string    `json:"user"`
 }
 
+// KeyRotation defines model for KeyRotation.
+type KeyRotation struct {
+	// Active True while a new key waits to replace the current one.
+	Active  bool    `json:"active"`
+	Current SSHKey  `json:"current"`
+	Next    *SSHKey `json:"next,omitempty"`
+
+	// Servers SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed.
+	Servers []KeyRotationServer `json:"servers"`
+
+	// StartedAt When the rotation started. Absent when none is running.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// KeyRotationFinish defines model for KeyRotationFinish.
+type KeyRotationFinish struct {
+	// Force Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+	Force *bool `json:"force,omitempty"`
+}
+
+// KeyRotationServer defines model for KeyRotationServer.
+type KeyRotationServer struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+
+	// Note Why the server still has the old key. Empty otherwise.
+	Note string `json:"note"`
+
+	// State rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+	State KeyRotationServerState `json:"state"`
+}
+
+// KeyRotationServerState rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+type KeyRotationServerState string
+
 // LinkTokenRequest defines model for LinkTokenRequest.
 type LinkTokenRequest struct {
 	// Token The secret part of an invite or share link, after the # in the URL.
@@ -3040,6 +3096,9 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// FinishKeyRotationJSONRequestBody defines body for FinishKeyRotation for application/json ContentType.
+type FinishKeyRotationJSONRequestBody = KeyRotationFinish
+
 // AcceptShareLinkTokenJSONRequestBody defines body for AcceptShareLinkToken for application/json ContentType.
 type AcceptShareLinkTokenJSONRequestBody = AcceptShareTokenRequest
 
@@ -3450,6 +3509,15 @@ type ServerInterface interface {
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(w http.ResponseWriter, r *http.Request)
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	// (GET /settings/ssh-key/rotation)
+	GetKeyRotation(w http.ResponseWriter, r *http.Request)
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation)
+	StartKeyRotation(w http.ResponseWriter, r *http.Request)
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation/finish)
+	FinishKeyRotation(w http.ResponseWriter, r *http.Request)
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(w http.ResponseWriter, r *http.Request, linkId int64)
@@ -6657,6 +6725,48 @@ func (siw *ServerInterfaceWrapper) GetSSHKey(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) GetKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) StartKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) FinishKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RevokeShareLink operation middleware
 func (siw *ServerInterfaceWrapper) RevokeShareLink(w http.ResponseWriter, r *http.Request) {
 
@@ -7075,6 +7185,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{tokenId}", wrapper.RevokeToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity", wrapper.ListActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key", wrapper.GetSSHKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key/rotation", wrapper.GetKeyRotation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/settings/ssh-key/rotation", wrapper.StartKeyRotation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/settings/ssh-key/rotation/finish", wrapper.FinishKeyRotation)
 
 	return m
 }
@@ -12022,6 +12135,121 @@ func (response GetSSHKeydefaultJSONResponse) VisitGetSSHKeyResponse(w http.Respo
 	return err
 }
 
+type GetKeyRotationRequestObject struct {
+}
+
+type GetKeyRotationResponseObject interface {
+	VisitGetKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type GetKeyRotation200JSONResponse KeyRotation
+
+func (response GetKeyRotation200JSONResponse) VisitGetKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetKeyRotationdefaultJSONResponse) VisitGetKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartKeyRotationRequestObject struct {
+}
+
+type StartKeyRotationResponseObject interface {
+	VisitStartKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type StartKeyRotation202JSONResponse KeyRotation
+
+func (response StartKeyRotation202JSONResponse) VisitStartKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartKeyRotationdefaultJSONResponse) VisitStartKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishKeyRotationRequestObject struct {
+	Body *FinishKeyRotationJSONRequestBody
+}
+
+type FinishKeyRotationResponseObject interface {
+	VisitFinishKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type FinishKeyRotation200JSONResponse KeyRotation
+
+func (response FinishKeyRotation200JSONResponse) VisitFinishKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response FinishKeyRotationdefaultJSONResponse) VisitFinishKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeShareLinkRequestObject struct {
 	LinkId int64 `json:"linkId"`
 }
@@ -12718,6 +12946,15 @@ type StrictServerInterface interface {
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(ctx context.Context, request GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error)
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	// (GET /settings/ssh-key/rotation)
+	GetKeyRotation(ctx context.Context, request GetKeyRotationRequestObject) (GetKeyRotationResponseObject, error)
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation)
+	StartKeyRotation(ctx context.Context, request StartKeyRotationRequestObject) (StartKeyRotationResponseObject, error)
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation/finish)
+	FinishKeyRotation(ctx context.Context, request FinishKeyRotationRequestObject) (FinishKeyRotationResponseObject, error)
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(ctx context.Context, request RevokeShareLinkRequestObject) (RevokeShareLinkResponseObject, error)
@@ -16451,6 +16688,85 @@ func (sh *strictHandler) GetSSHKey(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSSHKeyResponseObject); ok {
 		if err := validResponse.VisitGetSSHKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetKeyRotation operation middleware
+func (sh *strictHandler) GetKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request GetKeyRotationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetKeyRotation(ctx, request.(GetKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKeyRotationResponseObject); ok {
+		if err := validResponse.VisitGetKeyRotationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartKeyRotation operation middleware
+func (sh *strictHandler) StartKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request StartKeyRotationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartKeyRotation(ctx, request.(StartKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartKeyRotationResponseObject); ok {
+		if err := validResponse.VisitStartKeyRotationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FinishKeyRotation operation middleware
+func (sh *strictHandler) FinishKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request FinishKeyRotationRequestObject
+
+	var body FinishKeyRotationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FinishKeyRotation(ctx, request.(FinishKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FinishKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FinishKeyRotationResponseObject); ok {
+		if err := validResponse.VisitFinishKeyRotationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

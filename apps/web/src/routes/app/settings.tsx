@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   useMutation,
   useQuery,
@@ -7,8 +7,8 @@ import {
 } from '@tanstack/react-query'
 import { useState } from 'react'
 import { KeyRoundIcon, LogOutIcon } from 'lucide-react'
-import type { Scope } from '@esa/api'
-import { api, call } from '#/lib/api'
+import type { Schemas, Scope } from '@esa/api'
+import { ApiError, api, call } from '#/lib/api'
 import { siteOrigin } from '#/lib/origin'
 import { q } from '#/lib/queries'
 import { PricingDialog } from '#/components/pricing'
@@ -16,6 +16,7 @@ import { TwoFactorPanel } from '#/components/two-factor'
 import { Ago } from '#/components/time'
 import {
   Choice,
+  ConfirmDialog,
   CopyBlock,
   ErrorBanner,
   Field,
@@ -34,6 +35,8 @@ export const Route = createFileRoute('/app/settings')({
   head: () => ({ meta: [{ title: 'Settings · easy-sys-admin' }] }),
   component: Settings,
 })
+
+type KeyRotationServer = Schemas['KeyRotationServer']
 
 // The control plane accepts 1 to 365 days and has no tokens that never expire.
 const expiryOptions = [
@@ -342,6 +345,7 @@ function Sessions() {
 
 function SshKey() {
   const key = useQuery(q.sshKey())
+  const { isOwner } = useRole()
   return (
     <Panel title="Control plane SSH key">
       <p className="mb-3 text-xs text-muted-foreground">
@@ -358,6 +362,195 @@ function SshKey() {
           </p>
         </>
       )}
+      {isOwner && <KeyRotation />}
     </Panel>
   )
+}
+
+const rotationStateText: Record<KeyRotationServer['state'], string> = {
+  rotated: 'New key',
+  waiting: 'Working',
+  attention: 'Old key',
+}
+
+const rotationStateClass: Record<KeyRotationServer['state'], string> = {
+  rotated: 'text-ok',
+  waiting: 'text-pending',
+  attention: 'text-warn',
+}
+
+function KeyRotation() {
+  const qc = useQueryClient()
+  const rotation = useQuery(q.keyRotation())
+  const [confirmForce, setConfirmForce] = useState(false)
+  const refresh = () => qc.invalidateQueries({ queryKey: ['ssh-key'] })
+  const start = useMutation({
+    mutationFn: () => call(api().POST('/settings/ssh-key/rotation')),
+    onSuccess: refresh,
+  })
+  const finish = useMutation({
+    mutationFn: (force: boolean) =>
+      call(
+        api().POST('/settings/ssh-key/rotation/finish', { body: { force } }),
+      ),
+    onSuccess: () => {
+      setConfirmForce(false)
+      void refresh()
+    },
+  })
+  const r = rotation.data
+  if (!r) return <ErrorBanner error={rotation.error} className="mt-4" />
+  const servers = r.servers
+  const left = servers.filter((s) => s.state !== 'rotated').length
+  const working = servers.some((s) => s.state === 'waiting')
+  const error = start.error ?? finish.error
+  return (
+    <div className="mt-5">
+      <Separator className="mb-4" />
+      <p className="label mb-2">Rotate the key</p>
+      {needsReauth(error) ? (
+        <Notice tone="warn" className="mb-3">
+          Sign in again to rotate the SSH key.{' '}
+          <Link
+            className="font-semibold underline"
+            to="/login"
+            search={{ return_to: '/app/settings' }}
+          >
+            Sign in again
+          </Link>
+        </Notice>
+      ) : (
+        <ErrorBanner error={error} className="mb-3" />
+      )}
+      {!r.active ? (
+        <>
+          <p className="mb-3 text-xs text-muted-foreground">
+            esa makes a new key, adds it on every SSH server next to the old
+            one, checks that it can log in with it, and then removes the old
+            one. Outbound servers do not use this key. Owners only, and you must
+            have signed in within the last 15 minutes.
+          </p>
+          <Button
+            variant="outline"
+            className="w-full sm:w-auto"
+            busy={start.isPending}
+            onClick={() => start.mutate()}
+          >
+            <KeyRoundIcon /> Start rotation
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-muted-foreground">
+            New key{' '}
+            <span className="font-mono break-all">{r.next?.fingerprint}</span>
+            {r.startedAt && (
+              <>
+                , started <Ago iso={r.startedAt} />
+              </>
+            )}
+            . {servers.length - left} of {servers.length} servers have it.
+          </p>
+          {left === 0 && !working ? (
+            <Notice tone="ok" className="mb-3">
+              Every SSH server has the new key. Finish to retire the old one.
+            </Notice>
+          ) : (
+            !working && (
+              <Notice tone="warn" className="mb-3">
+                {left === 1
+                  ? '1 server still has'
+                  : `${left} servers still have`}{' '}
+                the old key. Fix the problem and try again, or reinstall the
+                helper, which installs the new key.
+              </Notice>
+            )
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {left === 0 ? (
+              <Button
+                className="w-full sm:w-auto"
+                busy={finish.isPending}
+                disabled={working}
+                onClick={() => finish.mutate(false)}
+              >
+                Finish rotation
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  busy={start.isPending}
+                  disabled={working}
+                  onClick={() => start.mutate()}
+                >
+                  Try again
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="w-full sm:w-auto"
+                  disabled={working}
+                  onClick={() => setConfirmForce(true)}
+                >
+                  Force finish
+                </Button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {servers.length > 0 && (
+        <ul className="mt-4 divide-y divide-line rounded-md border border-line">
+          {servers.map((s) => (
+            <li key={s.id} className="px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <Link
+                  to="/app/servers/$serverId"
+                  params={{ serverId: s.id }}
+                  className="min-w-0 truncate font-medium text-ink hover:underline"
+                >
+                  {s.name}
+                </Link>
+                <span
+                  className={`label shrink-0 ${rotationStateClass[s.state]}`}
+                >
+                  {rotationStateText[s.state]}
+                </span>
+              </div>
+              {s.note && (
+                <p className="mt-1 break-words text-muted-foreground">
+                  {s.note}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={confirmForce}
+        title="Force finish the rotation"
+        danger
+        confirmWord="retire"
+        actionLabel="Retire the old key"
+        busy={finish.isPending}
+        error={finish.error}
+        body={
+          <>
+            {left === 1 ? '1 server still has' : `${left} servers still have`}{' '}
+            only the old key. After this, esa cannot reach{' '}
+            {left === 1 ? 'it' : 'them'} until you reinstall the helper on each
+            one with a sudo login. Runs, polls, and alerts for{' '}
+            {left === 1 ? 'that server' : 'those servers'} stop until then.
+          </>
+        }
+        onConfirm={() => finish.mutate(true)}
+        onClose={() => setConfirmForce(false)}
+      />
+    </div>
+  )
+}
+
+function needsReauth(error: unknown) {
+  return error instanceof ApiError && error.code === 'reauth_required'
 }
