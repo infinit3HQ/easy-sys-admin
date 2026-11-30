@@ -26,6 +26,7 @@ const (
 
 // VulnMatch is one advisory for one installed package, from a scanner.
 type VulnMatch struct {
+	PackageType    string   `json:"packageType,omitempty"`
 	ID             string   `json:"id"`
 	Aliases        []string `json:"aliases,omitempty"`
 	Package        string   `json:"package"`
@@ -160,7 +161,7 @@ func parseGrype(raw []byte) (scanner, version string, built *time.Time, matches 
 			index, found = byKey[keyFor(alias)]
 		}
 		vm := VulnMatch{
-			ID: v.ID, Aliases: aliases, Package: m.Artifact.Name, Version: m.Artifact.Version,
+			PackageType: m.Artifact.Type, ID: v.ID, Aliases: aliases, Package: m.Artifact.Name, Version: m.Artifact.Version,
 			Severity: strings.ToLower(v.Severity), FixState: v.Fix.State, FixedIn: v.Fix.Versions,
 			KnownExploited: len(v.KnownExploited) > 0,
 			ImageDigest:    m.Artifact.Metadata.ImageID,

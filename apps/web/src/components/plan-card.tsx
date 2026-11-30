@@ -10,6 +10,13 @@ import { Input } from '#/components/ui/input'
 
 type Plan = Schemas['FixPlan']
 
+function invalidatePlanViews(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ['plans'] }),
+    qc.invalidateQueries({ queryKey: ['incidents', 'one'] }),
+  ])
+}
+
 /** Names for the ids in a plan. Unknown ids show as "#id". */
 export type PlanNames = {
   group: (id: number) => string
@@ -182,7 +189,7 @@ function Decide({ id }: { id: number }) {
   const qc = useQueryClient()
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
-  const done = () => qc.invalidateQueries({ queryKey: ['plans'] })
+  const done = () => invalidatePlanViews(qc)
   const approve = useMutation({
     mutationFn: () =>
       call(
@@ -270,7 +277,7 @@ function Execute({ plan }: { plan: Plan }) {
           params: { path: { planId: plan.id } },
         }),
       ),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['plans'] }),
+    onSuccess: () => invalidatePlanViews(qc),
   })
   const expires = plan.expiresAt ? new Date(plan.expiresAt) : null
   return (
@@ -298,7 +305,7 @@ function Cancel({ id }: { id: number }) {
           body: { reason: 'cancelled before it ran' },
         }),
       ),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['plans'] }),
+    onSuccess: () => invalidatePlanViews(qc),
   })
   return (
     <div className="grid gap-2">

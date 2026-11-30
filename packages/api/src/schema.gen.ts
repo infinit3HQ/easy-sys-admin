@@ -1692,6 +1692,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/incidents/{incidentId}/patch-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incidentId: components["parameters"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft a package update for a notice in the owning space */
+        post: operations["draftIncidentPatchPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/incidents/{incidentId}/assignee": {
         parameters: {
             query?: never;
@@ -2813,6 +2832,11 @@ export interface components {
             exposure?: components["schemas"]["Exposure"] | null;
         };
         ServerDetail: {
+            /**
+             * Format: date-time
+             * @description Last authenticated outbound contact before the first status report.
+             */
+            agentSeenAt?: string;
             server: components["schemas"]["Server"];
             snapshot?: components["schemas"]["HostStatus"] | null;
             pendingUpdates?: components["schemas"]["PendingUpdates"] | null;
@@ -3652,12 +3676,24 @@ export interface components {
         AlertList: {
             items: components["schemas"]["Alert"][];
         };
+        IncidentPatchRequest: {
+            /**
+             * Format: int64
+             * @description Latest plan shown on the notice before this request.
+             */
+            previousPlanId?: number;
+            /** @description The package names shown on the notice. Changed evidence requires a fresh review. */
+            packages: string[];
+        };
         Incident: {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
             serverId: number;
             serverName: string;
+            /** @description Available host package fixes this caller may propose. Only returned on the notice detail. */
+            patchPackages?: string[];
+            patchPlan?: components["schemas"]["FixPlan"];
             /**
              * Format: int64
              * @description Assigned member. Hidden from other spaces.
@@ -6807,6 +6843,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Incident"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    draftIncidentPatchPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incidentId: components["parameters"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The submitted plan, or an existing active draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixPlan"];
                 };
             };
             default: components["responses"]["Error"];

@@ -34,6 +34,7 @@ import {
   AgentSecret,
   needsAgentReauth,
 } from '#/components/server/agent-setup'
+import { EnrollmentProgress } from '#/components/server/enrollment-progress'
 import { KeptLoginWarning } from '#/components/server/kept-login'
 import { useRole } from '../route'
 
@@ -52,6 +53,12 @@ type Method = 'login' | 'command' | 'outbound'
 
 const methods = [
   {
+    value: 'command',
+    title: 'Paste a command',
+    body: 'For servers esa can reach over SSH. Run a one-time command on the server yourself.',
+    icon: TerminalIcon,
+  },
+  {
     value: 'outbound',
     title: 'Outbound agent',
     body: 'For servers behind NAT or without incoming SSH. The server connects to esa over HTTPS.',
@@ -63,17 +70,11 @@ const methods = [
     body: 'Give esa a root or sudo login once. It installs the helper, then forgets the login.',
     icon: KeyRoundIcon,
   },
-  {
-    value: 'command',
-    title: 'Paste a command',
-    body: 'Get a one-time command to run on the server yourself. No login leaves your hands.',
-    icon: TerminalIcon,
-  },
 ] as const
 
 function AddServer() {
   const { method: initialMethod } = Route.useSearch()
-  const [method, setMethod] = useState<Method>(initialMethod ?? 'login')
+  const [method, setMethod] = useState<Method>(initialMethod ?? 'command')
   return (
     <div className="max-w-3xl">
       <PageHeader
@@ -276,6 +277,7 @@ function LoginFlow() {
       await navigate({
         to: '/app/servers/$serverId',
         params: { serverId: s.id },
+        search: { setup: true },
       })
     },
   })
@@ -461,9 +463,14 @@ function CommandFlow() {
           </span>
           .
         </Notice>
+        <EnrollmentProgress
+          serverId={enrollment.server.id}
+          expiresAt={enrollment.expiresAt}
+        />
         <Button asChild variant="outline" className="mt-4">
           <Link
             to="/app/servers/$serverId"
+            search={{ setup: true }}
             params={{ serverId: enrollment.server.id }}
           >
             Open the server page <ArrowRightIcon />
@@ -507,17 +514,21 @@ function OutboundFlow() {
   })
   if (create.data)
     return (
-      <AgentSecret
-        serverId={create.data.serverId}
-        token={create.data.token}
-        signingPin={create.data.signingPin}
-        onClose={() => {
-          navigate({
-            to: '/app/servers/$serverId',
-            params: { serverId: create.data.serverId },
-          })
-        }}
-      />
+      <>
+        <AgentSecret
+          serverId={create.data.serverId}
+          token={create.data.token}
+          signingPin={create.data.signingPin}
+          onClose={() => {
+            navigate({
+              to: '/app/servers/$serverId',
+              params: { serverId: create.data.serverId },
+              search: { setup: true },
+            })
+          }}
+        />
+        <EnrollmentProgress serverId={create.data.serverId} />
+      </>
     )
   return (
     <Panel title="Add an outbound server">

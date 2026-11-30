@@ -91,11 +91,12 @@ type Alert struct {
 // a person has seen it. It does not mean the condition was fixed, and it
 // does not change the server.
 type SecurityIncident struct {
-	ID        int64  `gorm:"primaryKey"`
-	AccountID int64  `gorm:"not null;uniqueIndex:security_incidents_key,priority:1"`
-	ServerID  int64  `gorm:"not null;uniqueIndex:security_incidents_key,priority:2"`
-	Kind      string `gorm:"not null;size:40;uniqueIndex:security_incidents_key,priority:3"`
-	Subject   string `gorm:"not null;size:200;uniqueIndex:security_incidents_key,priority:4"`
+	PatchPlanID *int64
+	ID          int64  `gorm:"primaryKey"`
+	AccountID   int64  `gorm:"not null;uniqueIndex:security_incidents_key,priority:1"`
+	ServerID    int64  `gorm:"not null;uniqueIndex:security_incidents_key,priority:2"`
+	Kind        string `gorm:"not null;size:40;uniqueIndex:security_incidents_key,priority:3"`
+	Subject     string `gorm:"not null;size:200;uniqueIndex:security_incidents_key,priority:4"`
 	// State is open, acknowledged, snoozed, accepted (a risk accepted until
 	// SnoozeUntil, with SnoozeReason), or resolved (a fresh check no longer
 	// saw it). Missing data never resolves a notice.

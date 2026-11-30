@@ -93,19 +93,33 @@ func (s *Service) ProposePlan(ctx context.Context, a Actor, body PlanBody) (Plan
 	if err := s.canPropose(a); err != nil {
 		return PlanView{}, err
 	}
+	body, err := s.preparePlan(ctx, a, body)
+	if err != nil {
+		return PlanView{}, err
+	}
+	var plan PlanView
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		var err error
+		plan, err = s.insertPlan(ctx, q, a, body)
+		return err
+	})
+	return plan, err
+}
+
+func (s *Service) preparePlan(ctx context.Context, a Actor, body PlanBody) (PlanBody, error) {
 	switch body.Kind {
 	case RunMeasure, RunClean, RunUpdate, RunReboot:
 	default:
-		return PlanView{}, invalid("kind", "must be measure, clean, update, or reboot")
+		return PlanBody{}, invalid("kind", "must be measure, clean, update, or reboot")
 	}
 	if body.GroupID == nil && len(body.ServerIDs) == 0 {
-		return PlanView{}, invalid("serverIds", "pick a group or at least one server")
+		return PlanBody{}, invalid("serverIds", "pick a group or at least one server")
 	}
 	if body.GroupID != nil && len(body.ServerIDs) > 0 {
-		return PlanView{}, invalid("serverIds", "pick a group or servers, not both")
+		return PlanBody{}, invalid("serverIds", "pick a group or servers, not both")
 	}
 	if body.Kind == RunClean && !body.BuildCache && !body.VSCode && !body.Journal {
-		return PlanView{}, invalid("kind", "turn on at least one cleanup")
+		return PlanBody{}, invalid("kind", "turn on at least one cleanup")
 	}
 	if body.Kind != RunUpdate {
 		body.UpdateMode, body.Hold, body.RebootIfRequired = "", nil, false
@@ -116,32 +130,36 @@ func (s *Service) ProposePlan(ctx context.Context, a Actor, body PlanBody) (Plan
 		body.BuildCache, body.VSCode, body.Journal, body.JournalSize = false, false, false, ""
 	}
 	if body.WaitAfterCanaries && len(body.CanaryServerIDs) == 0 {
-		return PlanView{}, invalid("waitAfterCanaries", "pick a canary to wait after")
+		return PlanBody{}, invalid("waitAfterCanaries", "pick a canary to wait after")
 	}
 	target, err := s.planTarget(ctx, a.AccountID, body)
 	if err != nil {
-		return PlanView{}, err
+		return PlanBody{}, err
 	}
 	body.PinnedServerIDs = serverIDs(target)
 	if body.Kind == RunUpdate {
 		names, err := s.pendingNames(ctx, target, body.UpdateMode)
 		if err != nil {
-			return PlanView{}, err
+			return PlanBody{}, err
 		}
 		if len(names) == 0 {
-			return PlanView{}, invalid("packages", "no %s updates are pending on these servers, so there is nothing to approve", modeWord(body.UpdateMode))
+			return PlanBody{}, invalid("packages", "no %s updates are pending on these servers, so there is nothing to approve", modeWord(body.UpdateMode))
 		}
 		chosen, err := choosePackages(body.Packages, names)
 		if err != nil {
-			return PlanView{}, err
+			return PlanBody{}, err
 		}
 		body.Pending, body.Packages = names, chosen
 	}
+	return body, nil
+}
+
+func (s *Service) insertPlan(ctx context.Context, q *store.Queries, a Actor, body PlanBody) (PlanView, error) {
 	fp, err := planFingerprint(body)
 	if err != nil {
 		return PlanView{}, err
 	}
-	need, err := s.planApprovalRequirement(ctx, s.db, a.AccountID, body)
+	need, err := s.planApprovalRequirement(ctx, q.Raw(), a.AccountID, body)
 	if err != nil {
 		return PlanView{}, err
 	}
@@ -151,10 +169,10 @@ func (s *Service) ProposePlan(ctx context.Context, a Actor, body PlanBody) (Plan
 		AccountID:         a.AccountID, Status: "submitted", Fingerprint: fp, Body: store.MustJSON(body),
 		CreatedBy: a.UserID, ProposerTokenID: a.TokenID, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := s.db.WithContext(ctx).Omit("Account").Create(&row).Error; err != nil {
+	if err := q.Raw().Omit("Account").Create(&row).Error; err != nil {
 		return PlanView{}, err
 	}
-	s.audit(ctx, nil, a, "plan.propose", fp, map[string]any{"id": row.ID, "kind": body.Kind})
+	s.audit(ctx, q, a, "plan.propose", fp, map[string]any{"id": row.ID, "kind": body.Kind})
 	return toPlan(row, body), nil
 }
 

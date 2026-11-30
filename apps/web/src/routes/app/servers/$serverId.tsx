@@ -7,6 +7,7 @@ import { Ago } from '#/components/time'
 import { Crumb, Notice, PageHeader, StatusBadge } from '#/components/kit'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/components/ui/tabs'
 import { HostKeyAlert, PendingEnrollment } from '#/components/server/banners'
+import { EnrollmentProgress } from '#/components/server/enrollment-progress'
 import { StatusTab } from '#/components/server/status-tab'
 import { UpdatesTab } from '#/components/server/updates-tab'
 import { ServicesTab } from '#/components/server/services-tab'
@@ -33,6 +34,7 @@ type Tab = (typeof tabs)[number]
 
 export const Route = createFileRoute('/app/servers/$serverId')({
   validateSearch: z.object({
+    setup: z.boolean().optional().catch(undefined),
     tab: z.enum(tabs).catch('status').default('status'),
   }),
   params: {
@@ -53,7 +55,7 @@ export const Route = createFileRoute('/app/servers/$serverId')({
 
 function ServerPage() {
   const { serverId } = Route.useParams()
-  const { tab } = Route.useSearch()
+  const { tab, setup } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const { data } = useSuspenseQuery(q.server(serverId))
   const s = data.server
@@ -96,6 +98,7 @@ function ServerPage() {
         </div>
       </PageHeader>
 
+      {setup && <EnrollmentProgress serverId={serverId} />}
       {!access.isOwn && (
         <Notice className="mb-6">
           Shared by {access.ownerTeam}. You can {s.access} this server. Its

@@ -11,6 +11,7 @@ import (
 // ServerView is a server with its latest state, as the front doors show it.
 // It never contains credentials.
 type ServerView struct {
+	AgentSeenAt        *time.Time
 	Connection         string
 	ID                 int64
 	Name               string
@@ -120,7 +121,15 @@ func (s *Service) GetServer(ctx context.Context, a Actor, id int64) (ServerView,
 	if len(views) == 0 {
 		return ServerView{}, ErrNotFound
 	}
-	return views[0], nil
+	v := views[0]
+	if v.Connection == "outbound" && v.LastSeenAt == nil {
+		var cred store.AgentCredential
+		if err := s.db.WithContext(ctx).Select("last_seen_at").Where("server_id = ?", id).Find(&cred).Error; err != nil {
+			return ServerView{}, err
+		}
+		v.AgentSeenAt = cred.LastSeenAt
+	}
+	return v, nil
 }
 
 // serverViews loads servers the actor can see, optionally limited to ids.

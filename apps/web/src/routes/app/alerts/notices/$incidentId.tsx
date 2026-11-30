@@ -6,6 +6,9 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { Schemas } from '@esa/api'
+import { PlanCard } from '#/components/plan-card'
+import { useRole } from '../../route'
 import { z } from 'zod'
 import { api, call, orNotFound } from '#/lib/api'
 import { q } from '#/lib/queries'
@@ -115,6 +118,7 @@ function NoticePage() {
             )}
             <p className="mt-4 text-sm text-muted-foreground">{n.nextStep}</p>
           </Panel>
+          <NoticePatch key={n.id} notice={n} />
           <Panel title="History">
             <ol className="space-y-3">
               {(n.events ?? []).map((e, i) => (
@@ -157,6 +161,63 @@ function NoticePage() {
         </div>
       </div>
     </div>
+  )
+}
+
+function NoticePatch({ notice }: { notice: Schemas['Incident'] }) {
+  const qc = useQueryClient()
+  const { canAct } = useRole()
+  const plan = notice.patchPlan
+  const packages = notice.patchPackages ?? []
+  const draft = useMutation({
+    mutationFn: () =>
+      call(
+        api().POST('/incidents/{incidentId}/patch-plan', {
+          params: { path: { incidentId: notice.id } },
+          body: { packages, previousPlanId: plan?.id },
+        }),
+      ),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['incidents', 'one', notice.id] }),
+        qc.invalidateQueries({ queryKey: ['plans'] }),
+      ]),
+  })
+  if (!plan && !packages.length) return null
+  const active =
+    plan &&
+    (plan.status === 'executing' ||
+      (['submitted', 'approved'].includes(plan.status) &&
+        (!plan.expiresAt || Date.parse(plan.expiresAt) > Date.now())))
+  return (
+    <Panel title="Patch plan">
+      {plan && (
+        <PlanCard
+          plan={plan}
+          canAct={canAct}
+          names={{ server: () => notice.serverName, group: (id) => `#${id}` }}
+        />
+      )}
+      {plan?.runId && notice.state !== 'resolved' && (
+        <p className="mt-3 text-sm text-ink-2">
+          The notice stays open until a fresh check confirms the finding is
+          gone.
+        </p>
+      )}
+      {!active && packages.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-sm text-ink-2">
+            Draft an update for <strong>{notice.serverName}</strong>. An admin
+            reviews the packages before the update can run.
+          </p>
+          <p className="break-all font-mono text-sm">{packages.join(', ')}</p>
+          <Button onClick={() => draft.mutate()} busy={draft.isPending}>
+            Draft patch plan
+          </Button>
+        </div>
+      )}
+      <ErrorBanner error={draft.error} />
+    </Panel>
   )
 }
 

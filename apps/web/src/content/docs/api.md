@@ -127,6 +127,7 @@ Live data read from a server through esa-helper.
 | DELETE | `/maintenance/{windowId}` | Session or token | Remove a maintenance window |
 | GET | `/incidents` | Session or token | Security notices that still need a person to look at them |
 | GET | `/incidents/{incidentId}` | Session or token | One security notice with its history |
+| POST | `/incidents/{incidentId}/patch-plan` | Session or token | Draft a package update for a notice in the owning space |
 | PUT | `/incidents/{incidentId}/assignee` | Session or token | Assign a notice to a member of its owning space, or clear the assignment. |
 | POST | `/incidents/{incidentId}/accept` | Session or token | Accept the risk until a time within 90 days, with a reason. The notice stays and returns at the expiry or when it changes. |
 | POST | `/incidents/{incidentId}/snooze` | Session or token | Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed. |
