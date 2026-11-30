@@ -1844,6 +1844,10 @@ type Incident struct {
 	// Note The reviewer's latest note.
 	Note *string `json:"note,omitempty"`
 
+	// PatchPackages Available host package fixes this caller may propose. Only returned on the notice detail.
+	PatchPackages *[]string `json:"patchPackages,omitempty"`
+	PatchPlan     *FixPlan  `json:"patchPlan,omitempty"`
+
 	// Recurrences How often it came back after being resolved.
 	Recurrences *int       `json:"recurrences,omitempty"`
 	ResolvedAt  *time.Time `json:"resolvedAt,omitempty"`
@@ -1886,6 +1890,15 @@ type IncidentHold struct {
 type IncidentList struct {
 	// Items The 100 most recently seen notices.
 	Items []Incident `json:"items"`
+}
+
+// IncidentPatchRequest defines model for IncidentPatchRequest.
+type IncidentPatchRequest struct {
+	// Packages The package names shown on the notice. Changed evidence requires a fresh review.
+	Packages []string `json:"packages"`
+
+	// PreviousPlanId Latest plan shown on the notice before this request.
+	PreviousPlanId *int64 `json:"previousPlanId,omitempty"`
 }
 
 // Invite defines model for Invite.
@@ -2609,6 +2622,8 @@ type ServerEnrollment string
 
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
+	// AgentSeenAt Last authenticated outbound contact before the first status report.
+	AgentSeenAt    *time.Time      `json:"agentSeenAt,omitempty"`
 	PendingUpdates *PendingUpdates `json:"pendingUpdates,omitempty"`
 	Server         Server          `json:"server"`
 	Snapshot       *HostStatus     `json:"snapshot,omitempty"`
@@ -3142,6 +3157,9 @@ type AcknowledgeIncidentJSONRequestBody AcknowledgeIncidentJSONBody
 // AssignIncidentJSONRequestBody defines body for AssignIncident for application/json ContentType.
 type AssignIncidentJSONRequestBody AssignIncidentJSONBody
 
+// DraftIncidentPatchPlanJSONRequestBody defines body for DraftIncidentPatchPlan for application/json ContentType.
+type DraftIncidentPatchPlanJSONRequestBody = IncidentPatchRequest
+
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
 
@@ -3410,6 +3428,9 @@ type ServerInterface interface {
 	// AssignIncident Assign a notice to a member of its owning space, or clear the assignment.
 	// (PUT /incidents/{incidentId}/assignee)
 	AssignIncident(w http.ResponseWriter, r *http.Request, incidentId IncidentId)
+	// DraftIncidentPatchPlan Draft a package update for a notice in the owning space
+	// (POST /incidents/{incidentId}/patch-plan)
+	DraftIncidentPatchPlan(w http.ResponseWriter, r *http.Request, incidentId IncidentId)
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(w http.ResponseWriter, r *http.Request, incidentId IncidentId)
@@ -4778,6 +4799,32 @@ func (siw *ServerInterfaceWrapper) AssignIncident(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AssignIncident(w, r, incidentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DraftIncidentPatchPlan operation middleware
+func (siw *ServerInterfaceWrapper) DraftIncidentPatchPlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incidentId" -------------
+	var incidentId IncidentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incidentId", r.PathValue("incidentId"), &incidentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incidentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DraftIncidentPatchPlan(w, r, incidentId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7424,6 +7471,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/maintenance/{windowId}", wrapper.DeleteMaintenance)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/incidents", wrapper.ListIncidents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/incidents/{incidentId}", wrapper.GetIncident)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incidents/{incidentId}/patch-plan", wrapper.DraftIncidentPatchPlan)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/incidents/{incidentId}/assignee", wrapper.AssignIncident)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incidents/{incidentId}/accept", wrapper.AcceptIncident)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incidents/{incidentId}/snooze", wrapper.SnoozeIncident)
@@ -9230,6 +9278,46 @@ type AssignIncidentdefaultJSONResponse struct {
 }
 
 func (response AssignIncidentdefaultJSONResponse) VisitAssignIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DraftIncidentPatchPlanRequestObject struct {
+	IncidentId IncidentId `json:"incidentId"`
+	Body       *DraftIncidentPatchPlanJSONRequestBody
+}
+
+type DraftIncidentPatchPlanResponseObject interface {
+	VisitDraftIncidentPatchPlanResponse(w http.ResponseWriter) error
+}
+
+type DraftIncidentPatchPlan200JSONResponse FixPlan
+
+func (response DraftIncidentPatchPlan200JSONResponse) VisitDraftIncidentPatchPlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DraftIncidentPatchPlandefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DraftIncidentPatchPlandefaultJSONResponse) VisitDraftIncidentPatchPlanResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -13149,6 +13237,9 @@ type StrictServerInterface interface {
 	// AssignIncident Assign a notice to a member of its owning space, or clear the assignment.
 	// (PUT /incidents/{incidentId}/assignee)
 	AssignIncident(ctx context.Context, request AssignIncidentRequestObject) (AssignIncidentResponseObject, error)
+	// DraftIncidentPatchPlan Draft a package update for a notice in the owning space
+	// (POST /incidents/{incidentId}/patch-plan)
+	DraftIncidentPatchPlan(ctx context.Context, request DraftIncidentPatchPlanRequestObject) (DraftIncidentPatchPlanResponseObject, error)
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(ctx context.Context, request SnoozeIncidentRequestObject) (SnoozeIncidentResponseObject, error)
@@ -14799,6 +14890,39 @@ func (sh *strictHandler) AssignIncident(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AssignIncidentResponseObject); ok {
 		if err := validResponse.VisitAssignIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DraftIncidentPatchPlan operation middleware
+func (sh *strictHandler) DraftIncidentPatchPlan(w http.ResponseWriter, r *http.Request, incidentId IncidentId) {
+	var request DraftIncidentPatchPlanRequestObject
+
+	request.IncidentId = incidentId
+
+	var body DraftIncidentPatchPlanJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DraftIncidentPatchPlan(ctx, request.(DraftIncidentPatchPlanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DraftIncidentPatchPlan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DraftIncidentPatchPlanResponseObject); ok {
+		if err := validResponse.VisitDraftIncidentPatchPlanResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

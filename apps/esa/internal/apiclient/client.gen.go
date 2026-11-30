@@ -1843,6 +1843,10 @@ type Incident struct {
 	// Note The reviewer's latest note.
 	Note *string `json:"note,omitempty"`
 
+	// PatchPackages Available host package fixes this caller may propose. Only returned on the notice detail.
+	PatchPackages *[]string `json:"patchPackages,omitempty"`
+	PatchPlan     *FixPlan  `json:"patchPlan,omitempty"`
+
 	// Recurrences How often it came back after being resolved.
 	Recurrences *int       `json:"recurrences,omitempty"`
 	ResolvedAt  *time.Time `json:"resolvedAt,omitempty"`
@@ -1885,6 +1889,15 @@ type IncidentHold struct {
 type IncidentList struct {
 	// Items The 100 most recently seen notices.
 	Items []Incident `json:"items"`
+}
+
+// IncidentPatchRequest defines model for IncidentPatchRequest.
+type IncidentPatchRequest struct {
+	// Packages The package names shown on the notice. Changed evidence requires a fresh review.
+	Packages []string `json:"packages"`
+
+	// PreviousPlanId Latest plan shown on the notice before this request.
+	PreviousPlanId *int64 `json:"previousPlanId,omitempty"`
 }
 
 // Invite defines model for Invite.
@@ -2608,6 +2621,8 @@ type ServerEnrollment string
 
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
+	// AgentSeenAt Last authenticated outbound contact before the first status report.
+	AgentSeenAt    *time.Time      `json:"agentSeenAt,omitempty"`
 	PendingUpdates *PendingUpdates `json:"pendingUpdates,omitempty"`
 	Server         Server          `json:"server"`
 	Snapshot       *HostStatus     `json:"snapshot,omitempty"`
@@ -3140,6 +3155,9 @@ type AcknowledgeIncidentJSONRequestBody AcknowledgeIncidentJSONBody
 
 // AssignIncidentJSONRequestBody defines body for AssignIncident for application/json ContentType.
 type AssignIncidentJSONRequestBody AssignIncidentJSONBody
+
+// DraftIncidentPatchPlanJSONRequestBody defines body for DraftIncidentPatchPlan for application/json ContentType.
+type DraftIncidentPatchPlanJSONRequestBody = IncidentPatchRequest
 
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
@@ -3747,6 +3765,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /incidents/{incidentId}/assignee (the `AssignIncident` operationId).
 	AssignIncident(ctx context.Context, incidentId IncidentId, body AssignIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DraftIncidentPatchPlanWithBody Draft a package update for a notice in the owning space
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+	DraftIncidentPatchPlanWithBody(ctx context.Context, incidentId IncidentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DraftIncidentPatchPlan Draft a package update for a notice in the owning space
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+	DraftIncidentPatchPlan(ctx context.Context, incidentId IncidentId, body DraftIncidentPatchPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SnoozeIncidentWithBody Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	//
@@ -5689,6 +5721,40 @@ func (c *Client) AssignIncidentWithBody(ctx context.Context, incidentId Incident
 // Corresponds with PUT /incidents/{incidentId}/assignee (the `AssignIncident` operationId).
 func (c *Client) AssignIncident(ctx context.Context, incidentId IncidentId, body AssignIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAssignIncidentRequest(c.Server, incidentId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DraftIncidentPatchPlanWithBody Draft a package update for a notice in the owning space
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+func (c *Client) DraftIncidentPatchPlanWithBody(ctx context.Context, incidentId IncidentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDraftIncidentPatchPlanRequestWithBody(c.Server, incidentId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DraftIncidentPatchPlan Draft a package update for a notice in the owning space
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+func (c *Client) DraftIncidentPatchPlan(ctx context.Context, incidentId IncidentId, body DraftIncidentPatchPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDraftIncidentPatchPlanRequest(c.Server, incidentId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9773,6 +9839,53 @@ func NewAssignIncidentRequestWithBody(server string, incidentId IncidentId, cont
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDraftIncidentPatchPlanRequest calls the generic DraftIncidentPatchPlan builder with application/json body
+func NewDraftIncidentPatchPlanRequest(server string, incidentId IncidentId, body DraftIncidentPatchPlanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDraftIncidentPatchPlanRequestWithBody(server, incidentId, "application/json", bodyReader)
+}
+
+// NewDraftIncidentPatchPlanRequestWithBody constructs an http.Request for the DraftIncidentPatchPlan method, with any body, and a specified content type
+func NewDraftIncidentPatchPlanRequestWithBody(server string, incidentId IncidentId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "incidentId", incidentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/incidents/%s/patch-plan", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -14230,6 +14343,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /incidents/{incidentId}/assignee (the `AssignIncident` operationId).
 	AssignIncidentWithResponse(ctx context.Context, incidentId IncidentId, body AssignIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*AssignIncidentResponse, error)
 
+	// DraftIncidentPatchPlanWithBodyWithResponse Draft a package update for a notice in the owning space
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+	DraftIncidentPatchPlanWithBodyWithResponse(ctx context.Context, incidentId IncidentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DraftIncidentPatchPlanResponse, error)
+
+	// DraftIncidentPatchPlanWithResponse Draft a package update for a notice in the owning space
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+	DraftIncidentPatchPlanWithResponse(ctx context.Context, incidentId IncidentId, body DraftIncidentPatchPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*DraftIncidentPatchPlanResponse, error)
+
 	// SnoozeIncidentWithBodyWithResponse Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -17430,6 +17557,54 @@ func (r AssignIncidentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AssignIncidentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DraftIncidentPatchPlanResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *FixPlan
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DraftIncidentPatchPlanResponse) GetJSON200() *FixPlan {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DraftIncidentPatchPlanResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DraftIncidentPatchPlanResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DraftIncidentPatchPlanResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DraftIncidentPatchPlanResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DraftIncidentPatchPlanResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -22915,6 +23090,32 @@ func (c *ClientWithResponses) AssignIncidentWithResponse(ctx context.Context, in
 	return ParseAssignIncidentResponse(rsp)
 }
 
+// DraftIncidentPatchPlanWithBodyWithResponse Draft a package update for a notice in the owning space
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+func (c *ClientWithResponses) DraftIncidentPatchPlanWithBodyWithResponse(ctx context.Context, incidentId IncidentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DraftIncidentPatchPlanResponse, error) {
+	rsp, err := c.DraftIncidentPatchPlanWithBody(ctx, incidentId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDraftIncidentPatchPlanResponse(rsp)
+}
+
+// DraftIncidentPatchPlanWithResponse Draft a package update for a notice in the owning space
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /incidents/{incidentId}/patch-plan (the `DraftIncidentPatchPlan` operationId).
+func (c *ClientWithResponses) DraftIncidentPatchPlanWithResponse(ctx context.Context, incidentId IncidentId, body DraftIncidentPatchPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*DraftIncidentPatchPlanResponse, error) {
+	rsp, err := c.DraftIncidentPatchPlan(ctx, incidentId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDraftIncidentPatchPlanResponse(rsp)
+}
+
 // SnoozeIncidentWithBodyWithResponse Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -26262,6 +26463,39 @@ func ParseAssignIncidentResponse(rsp *http.Response) (*AssignIncidentResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Incident
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDraftIncidentPatchPlanResponse parses an HTTP response from a DraftIncidentPatchPlanWithResponse call
+func ParseDraftIncidentPatchPlanResponse(rsp *http.Response) (*DraftIncidentPatchPlanResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DraftIncidentPatchPlanResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest FixPlan
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

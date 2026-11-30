@@ -23,7 +23,7 @@ The caps on the hosted beta are 10 servers in each space, so 20 servers across t
 
 ## 3. Add a server
 
-On the board, choose Add server. You need the admin role. There are two ways. Both pin the server's host key. Neither leaves a program listening on the server.
+On the board, choose Add server. You need the admin role. Choose the outbound agent for a server behind NAT or without incoming SSH. For SSH, there are two methods. Both pin the server's host key. Neither leaves a program listening on the server.
 
 ### One-time command
 
@@ -35,7 +35,7 @@ curl -fsSL https://easysysadmin.app/enroll/enr_... | sudo sh
 
 Run it on the server as a user who can use `sudo`. The token starts with `enr_`, lasts 15 minutes, and works once. Asking for a new command cancels the previous one.
 
-The script downloads the helper, checks its SHA-256, installs it, and reports the server's host key. The control plane then connects over SSH and checks that the key matches. If it does, the server is ready.
+The script downloads the helper, checks its SHA-256, installs it, and reports the server's host key. The control plane then connects over SSH and checks that the key matches. Keep the command page open to see enrollment finish and the first status report arrive. If the command expires before you run it, open the server page to get a new one.
 
 The control plane refuses to hand out this command when its public URL is plain `http` and not a loopback address, because the script is piped into a root shell. The hosted beta uses `https`.
 

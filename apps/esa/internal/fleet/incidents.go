@@ -13,20 +13,22 @@ import (
 
 // IncidentView is one security notice a person can review.
 type IncidentView struct {
-	ID          int64
-	ServerID    int64
-	ServerName  string
-	Kind        string
-	Subject     string
-	State       string
-	Message     string
-	NextStep    string
-	FirstSeen   time.Time
-	LastSeen    time.Time
-	AckedAt     *time.Time
-	ResolvedAt  *time.Time
-	Recurrences int
-	Note        string
+	PatchPlan     *PlanView
+	PatchPackages []string
+	ID            int64
+	ServerID      int64
+	ServerName    string
+	Kind          string
+	Subject       string
+	State         string
+	Message       string
+	NextStep      string
+	FirstSeen     time.Time
+	LastSeen      time.Time
+	AckedAt       *time.Time
+	ResolvedAt    *time.Time
+	Recurrences   int
+	Note          string
 	// Until and Reason describe a snooze or an accepted risk.
 	Until  *time.Time
 	Reason string

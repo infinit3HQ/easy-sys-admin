@@ -11,8 +11,11 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Enrollment by pasted one-time command and by one-time sudo login. A reused command is refused. A changed host key pauses all work until someone accepts a matching fingerprint.
 - The hardened `esa` user: root-owned home, forced command on the key, sudo limited to the helper. Hostile commands through the forced command are refused.
 
+The add-server page opens on the one-time command and offers outbound HTTPS for private servers. Setup polls for enrollment and the first status report. Outbound setup distinguishes the first authenticated agent contact from the first report.
+
 ### Status and polling
 
+- Select a board count to filter servers by status. The reinstall filter can narrow the same list.
 - Live status every minute: CPU, memory, disks and inodes, load, network, time sync, reboot required, failed units, Docker. Hourly rollups; 48 hours raw, 90 days hourly by default (`ESA_METRICS_RAW_RETENTION`, `ESA_METRICS_HOURLY_RETENTION`).
 - Polling at scale: 64 servers at once by default (`ESA_POLL_CONCURRENCY`), servers that stop answering polled every 5 minutes, a 5 second TCP connect timeout, and a warning when a cycle runs out of time. Measured with a load test against in-process SSH servers (`internal/fleet/poll_load_test.go`), not a real fleet.
 - `GET /metrics` on the control plane in the Prometheus text format (tests).
@@ -40,6 +43,8 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Update runs by server id keep their group's blocking checks (`TestServerRunKeepsGroupBlockingChecks`). A token cannot move servers into a plan group with weaker checks, or accept a changed host key. Server, channel and certificate caps are enforced again inside the insert transaction (`TestServerCapHoldsUnderParallelEnrollments`).
 
 ### Plans and approvals
+
+- Admins can draft a single-server patch plan from an overdue security update notice or a known-exploited advisory with a verified pending fix. The notice shows the latest linked plan and run result. A run never resolves a notice. Older scans without package type information need a fresh import to offer a draft.
 
 - A person, `esa plans`, or a token with `actions` and without `logs:read` can propose a typed update, cleanup, reboot, or measure plan. Only a person in the web app can approve it, for 30 minutes, and the Plans page shows every step, server, and package first.
 - A second execute returns the same run. Two executions at the same time also share that one run.

@@ -58,6 +58,22 @@ func (s *Service) GetIncident(ctx context.Context, a Actor, id int64) (IncidentV
 		return IncidentView{}, mapStore(err)
 	}
 	v := s.incidentView(a, row)
+	if row.AccountID == a.AccountID {
+		if row.PatchPlanID != nil {
+			plan, err := s.GetPlan(ctx, a, *row.PatchPlanID)
+			if err != nil {
+				return IncidentView{}, err
+			}
+			v.PatchPlan = &plan
+		}
+		if s.canPropose(a) == nil {
+			packages, err := s.incidentPatchPackages(ctx, a, row)
+			if err != nil {
+				return IncidentView{}, err
+			}
+			v.PatchPackages = packages
+		}
+	}
 	var events []store.IncidentEvent
 	var err error
 	if err = s.db.WithContext(ctx).Where("incident_id = ?", id).Order("at, id").Limit(200).Find(&events).Error; err != nil {

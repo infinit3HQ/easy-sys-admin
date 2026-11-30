@@ -100,9 +100,10 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 		state = &st
 	}
 	conds := serverConditions(srv, state, rules)
+	var seen map[string]time.Time
+	securityObserved := !UpdatesAreStale(state.UpdatesAt, s.now()) && state.SecuritySeen.Decode(&seen) == nil && seen != nil && rules[AlertSecurityUpdate].Enabled
 	if !state.HostKeyMismatch && state.Status != string(StatusUnreachable) {
-		var seen map[string]time.Time
-		if state.SecuritySeen.Decode(&seen) == nil && rules[AlertSecurityUpdate].Enabled {
+		if securityObserved {
 			if c, ok := securityUpdateCondition(srv.Name, seen, s.now(), rules[AlertSecurityUpdate].Threshold); ok {
 				conds = append(conds, c)
 			}
@@ -112,7 +113,7 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 	var exposure Exposure
 	_ = state.Exposure.Decode(&exposure)
 	s.reconcile(ctx, srv.AccountID, &srv.ID, rules, conds, func(k AlertKind, subject string, present bool) bool {
-		return k != AlertCertExpiry && k != AlertRunFailed && !blind[k] &&
+		return k != AlertCertExpiry && k != AlertRunFailed && !blind[k] && (k != AlertSecurityUpdate || securityObserved) &&
 			(k != AlertExposure || present || exposureObserved(exposure, subject))
 	})
 }
