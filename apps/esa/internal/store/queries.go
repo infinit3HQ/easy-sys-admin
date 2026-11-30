@@ -115,14 +115,6 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int
 	return res.RowsAffected, res.Error
 }
 
-// InsertAudit appends one entry to the audit log.
-func (q *Queries) InsertAudit(ctx context.Context, e AuditEntry) error {
-	if e.Detail == "" {
-		e.Detail = "{}"
-	}
-	return q.with(ctx).Omit(clause.Associations).Create(&e).Error
-}
-
 // MoveSessionsOff moves sessions working in accountID to another account
 // their user belongs to: the user's personal space first, then their oldest
 // other membership. Sessions with nowhere to go are deleted. userID limits

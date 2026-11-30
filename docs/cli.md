@@ -299,7 +299,7 @@ esa reseal --dry-run
 esa reseal
 ```
 
-Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, rotated SSH keys, saved server logins, notification channel settings, agent task payloads, and two-factor sign-in secrets. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
+Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, rotated SSH keys, saved server logins, notification channel settings, agent task payloads, two-factor sign-in secrets, and audit export destinations. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
 
 ### esa healthcheck
 

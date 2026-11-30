@@ -26,6 +26,9 @@ var ErrNotFound = errors.New("store: not found")
 // Queries runs queries against the database or inside a transaction.
 type Queries struct {
 	db *gorm.DB
+	// audit holds entries written inside InTx. They are chained just
+	// before the commit (see flushAudit).
+	audit *[]AuditEntry
 }
 
 // Store owns the connection pool.
@@ -123,10 +126,16 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 func (s *Store) DB() *gorm.DB { return s.db }
 
 // InTx runs fn in a transaction. The transaction commits if fn returns nil
-// and rolls back otherwise, including on panic.
+// and rolls back otherwise, including on panic. Audit entries written in fn
+// are added to their account's hash chain as the last step before the
+// commit, so they commit with the change.
 func (s *Store) InTx(ctx context.Context, fn func(q *Queries) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&Queries{db: tx})
+		q := &Queries{db: tx, audit: &[]AuditEntry{}}
+		if err := fn(q); err != nil {
+			return err
+		}
+		return appendAudit(ctx, tx, *q.audit)
 	})
 }
 

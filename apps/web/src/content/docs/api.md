@@ -155,6 +155,11 @@ Live data read from a server through esa-helper.
 | POST | `/tokens` | Session or token | Create an API token for the CLI or an MCP client. The secret is shown once. |
 | DELETE | `/tokens/{tokenId}` | Session or token | Revoke a token |
 | GET | `/activity` | Session or token | Audit log of the account, newest first (admins) |
+| GET | `/activity/verify` | Session or token | Check the account's audit hash chain (owners) |
+| GET | `/audit-sinks` | Session or token | Audit export destinations of the account (owners) |
+| POST | `/audit-sinks` | Session or token | Add an audit export destination (owners) |
+| PATCH | `/audit-sinks/{sinkId}` | Session or token | Rename, turn on or off, or replace the signing secret of a destination (owners) |
+| DELETE | `/audit-sinks/{sinkId}` | Session or token | Delete an audit export destination (owners) |
 | GET | `/settings/ssh-key` | Session or token | The public key the control plane logs in to servers with |
 | GET | `/settings/ssh-key/rotation` | Session or token | The SSH key rotation and the servers it covers (owners) |
 | POST | `/settings/ssh-key/rotation` | Session or token | Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in) |

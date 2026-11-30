@@ -133,6 +133,8 @@ A token works in the space where it was created. Demoting or removing a member l
 
 The activity page is the audit log. Each change is recorded with the actor and a short detail. Calls are marked web, API, MCP, or system. The log is kept until the account is deleted, unless the install sets `ESA_AUDIT_RETENTION`. It does not contain passwords, private keys, or token secrets.
 
+Each space's log is a hash chain. An owner can press "Check the chain" on the activity page to find a row that was changed or deleted after it was written. Someone with write access to the database could still rewrite the whole log, so keep an outside copy if you need proof. An owner can add up to 5 audit export destinations under Settings: a signed HTTPS webhook or a syslog server over TLS. esa sends every row with its hash, at least once.
+
 ## Responsibility and two-admin approvals
 
 The notice page lets an admin assign one current member of the owning space. Assignment does not grant access, resolve the notice, or change the server. The notice history records assignment changes. A member leaving the space clears their assignments. People viewing a shared server do not see the owning space's assignee names.

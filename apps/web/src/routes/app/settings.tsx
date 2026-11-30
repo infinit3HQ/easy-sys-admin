@@ -11,6 +11,7 @@ import type { Schemas, Scope } from '@esa/api'
 import { ApiError, api, call } from '#/lib/api'
 import { siteOrigin } from '#/lib/origin'
 import { q } from '#/lib/queries'
+import { AuditExport } from '#/components/audit-export'
 import { PricingDialog } from '#/components/pricing'
 import { TwoFactorPanel } from '#/components/two-factor'
 import { Ago } from '#/components/time'
@@ -55,6 +56,7 @@ const scopeText: Record<Scope, string> = {
 function Settings() {
   const origin = siteOrigin()
   const { data: me } = useSuspenseQuery(q.me())
+  const { isOwner } = useRole()
   // An organization that requires two-factor sign-in refuses everything else
   // until the user turns it on, so show only what they can use. The
   // two-factor panel keeps its place in both layouts, so the recovery codes
@@ -89,6 +91,7 @@ function Settings() {
           )}
         </div>
       </div>
+      {isOwner && !blocked && <AuditExport />}
     </div>
   )
 }
