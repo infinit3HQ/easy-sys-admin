@@ -28,6 +28,11 @@ func TestRedactPath(t *testing.T) {
 		"/api/v1/share-links/4":                 "/api/v1/share-links/4",
 		"/api/v1/groups/2/shares":               "/api/v1/groups/2/shares",
 		"/api/v1/invites/inv_secret/accept/x/y": "/api/v1/invites/[redacted]/accept/x/y",
+		"/api/v1/invites/preview":               "/api/v1/invites/preview",
+		"/api/v1/invites/accept":                "/api/v1/invites/accept",
+		"/api/v1/shares/preview":                "/api/v1/shares/preview",
+		"/api/v1/shares/accept":                 "/api/v1/shares/accept",
+		"/api/v1/invites/preview/x":             "/api/v1/invites/[redacted]/x",
 	} {
 		if got := redactPath(in); got != want {
 			t.Errorf("redactPath(%q) = %q, want %q", in, got, want)

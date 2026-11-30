@@ -195,11 +195,25 @@ func Routes(mux *http.ServeMux, cfg config.Config, oidc map[string]*OIDC, sessio
 					return
 				}
 				fl.AuthHit("submit\nconfirm:" + ip)
-				if err := fl.ConfirmEmail(r.Context(), r.FormValue("token")); err != nil {
+				token := r.FormValue("token")
+				err := fl.ConfirmEmail(r.Context(), token, r.FormValue("password"))
+				var verr *fleet.ValidationError
+				switch {
+				case errors.As(err, &verr):
+					// The link is still unused, so the person can try another
+					// password on the same page.
+					http.Redirect(w, r, "/login?"+url.Values{"mode": {"confirm"}, "error": {"invalid_" + verr.Field}, "token": {token}}.Encode(), http.StatusSeeOther)
+				case busy(err):
+					log.Warn("confirm email", "err", err)
+					http.Redirect(w, r, "/login?"+url.Values{"mode": {"confirm"}, "error": {"busy"}, "token": {token}}.Encode(), http.StatusSeeOther)
+				case err != nil:
+					if !errors.Is(err, fleet.ErrAuthToken) {
+						log.Error("confirm email", "err", err)
+					}
 					http.Redirect(w, r, "/login?mode=confirm&error=confirm_invalid", http.StatusSeeOther)
-					return
+				default:
+					http.Redirect(w, r, "/login?confirmed=1", http.StatusSeeOther)
 				}
-				http.Redirect(w, r, "/login?confirmed=1", http.StatusSeeOther)
 			})
 			mux.HandleFunc("POST /auth/password/reset", func(w http.ResponseWriter, r *http.Request) {
 				ip := clientIP(r)

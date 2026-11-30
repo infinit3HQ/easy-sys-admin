@@ -491,6 +491,7 @@ func (e IncidentEventKind) Valid() bool {
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
 	PlanBodyKindMeasure PlanBodyKind = "measure"
+	PlanBodyKindReboot  PlanBodyKind = "reboot"
 	PlanBodyKindUpdate  PlanBodyKind = "update"
 )
 
@@ -500,6 +501,8 @@ func (e PlanBodyKind) Valid() bool {
 	case PlanBodyKindClean:
 		return true
 	case PlanBodyKindMeasure:
+		return true
+	case PlanBodyKindReboot:
 		return true
 	case PlanBodyKindUpdate:
 		return true
@@ -942,6 +945,14 @@ type AcceptShareRequest struct {
 	TeamId int64 `json:"teamId"`
 }
 
+// AcceptShareTokenRequest defines model for AcceptShareTokenRequest.
+type AcceptShareTokenRequest struct {
+	TeamId int64 `json:"teamId"`
+
+	// Token The secret part of the share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // AccessReport defines model for AccessReport.
 type AccessReport = proto.AccessReport
 
@@ -1268,7 +1279,7 @@ type CreateTokenRequest struct {
 type CreatedInvite struct {
 	Invite Invite `json:"invite"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1276,7 +1287,7 @@ type CreatedInvite struct {
 type CreatedShareLink struct {
 	Link ShareLink `json:"link"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1803,6 +1814,12 @@ type KeyOccurrence struct {
 	ServerId   int64     `json:"serverId"`
 	ServerName string    `json:"serverName"`
 	User       string    `json:"user"`
+}
+
+// LinkTokenRequest defines model for LinkTokenRequest.
+type LinkTokenRequest struct {
+	// Token The secret part of an invite or share link, after the # in the URL.
+	Token string `json:"token"`
 }
 
 // Listener defines model for Listener.
@@ -2555,7 +2572,7 @@ type UpdatePolicy struct {
 	MaxFailures int              `json:"maxFailures"`
 	Mode        UpdatePolicyMode `json:"mode"`
 
-	// PlanRequired An interactive update or cleanup must be an approved plan. A schedule still runs.
+	// PlanRequired Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off.
 	PlanRequired bool `json:"planRequired"`
 
 	// RebootIfRequired Reboot each server after its update when the server asks for it. Never the control plane host.
@@ -2839,6 +2856,12 @@ type AssignIncidentJSONRequestBody AssignIncidentJSONBody
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
 
+// AcceptInviteTokenJSONRequestBody defines body for AcceptInviteToken for application/json ContentType.
+type AcceptInviteTokenJSONRequestBody = LinkTokenRequest
+
+// PreviewInviteJSONRequestBody defines body for PreviewInvite for application/json ContentType.
+type PreviewInviteJSONRequestBody = LinkTokenRequest
+
 // LabelKeyJSONRequestBody defines body for LabelKey for application/json ContentType.
 type LabelKeyJSONRequestBody = KeyLabelRequest
 
@@ -2923,7 +2946,15 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// AcceptShareLinkTokenJSONRequestBody defines body for AcceptShareLinkToken for application/json ContentType.
+type AcceptShareLinkTokenJSONRequestBody = AcceptShareTokenRequest
+
+// PreviewShareLinkJSONRequestBody defines body for PreviewShareLink for application/json ContentType.
+type PreviewShareLinkJSONRequestBody = LinkTokenRequest
+
 // AcceptShareLinkJSONRequestBody defines body for AcceptShareLink for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type AcceptShareLinkJSONRequestBody = AcceptShareRequest
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
@@ -3375,14 +3406,46 @@ type ClientInterface interface {
 	// Corresponds with POST /incidents/{incidentId}/snooze (the `SnoozeIncident` operationId).
 	SnoozeIncident(ctx context.Context, incidentId IncidentId, body SnoozeIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteTokenWithBody Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteToken(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewInviteWithBody What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInvite(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	//
 	// Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	//
 	// Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
@@ -4029,23 +4092,57 @@ type ClientInterface interface {
 	// Corresponds with DELETE /share-links/{linkId} (the `RevokeShareLink` operationId).
 	RevokeShareLink(ctx context.Context, linkId int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkTokenWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkToken(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewShareLinkWithBody What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLink(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	//
 	// Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithBody(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTokens Your API tokens in this account (browser sessions only)
@@ -5045,9 +5142,78 @@ func (c *Client) SnoozeIncident(ctx context.Context, incidentId IncidentId, body
 	return c.Client.Do(req)
 }
 
-// GetInvite What an invite link offers, for the signed-in user
+// AcceptInviteTokenWithBody Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *Client) AcceptInviteTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptInviteTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *Client) AcceptInviteToken(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptInviteTokenRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewInviteWithBody What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *Client) PreviewInviteWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewInviteRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *Client) PreviewInvite(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewInviteRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 //
 // Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) GetInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetInviteRequest(c.Server, token)
 	if err != nil {
@@ -5060,9 +5226,10 @@ func (c *Client) GetInvite(ctx context.Context, token LinkToken, reqEditors ...R
 	return c.Client.Do(req)
 }
 
-// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 //
 // Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptInviteRequest(c.Server, token)
 	if err != nil {
@@ -6759,9 +6926,78 @@ func (c *Client) RevokeShareLink(ctx context.Context, linkId int64, reqEditors .
 	return c.Client.Do(req)
 }
 
-// GetShareLink What a share link offers, and which of the caller's teams can accept it
+// AcceptShareLinkTokenWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *Client) AcceptShareLinkTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptShareLinkTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *Client) AcceptShareLinkToken(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptShareLinkTokenRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewShareLinkWithBody What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *Client) PreviewShareLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewShareLinkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *Client) PreviewShareLink(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewShareLinkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 //
 // Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) GetShareLink(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetShareLinkRequest(c.Server, token)
 	if err != nil {
@@ -6774,11 +7010,12 @@ func (c *Client) GetShareLink(ctx context.Context, token LinkToken, reqEditors .
 	return c.Client.Do(req)
 }
 
-// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptShareLinkWithBody(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptShareLinkRequestWithBody(c.Server, token, contentType, body)
 	if err != nil {
@@ -6791,11 +7028,12 @@ func (c *Client) AcceptShareLinkWithBody(ctx context.Context, token LinkToken, c
 	return c.Client.Do(req)
 }
 
-// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptShareLink(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptShareLinkRequest(c.Server, token, body)
 	if err != nil {
@@ -8521,6 +8759,86 @@ func NewSnoozeIncidentRequestWithBody(server string, incidentId IncidentId, cont
 	}
 
 	operationPath := fmt.Sprintf("/incidents/%s/snooze", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAcceptInviteTokenRequest calls the generic AcceptInviteToken builder with application/json body
+func NewAcceptInviteTokenRequest(server string, body AcceptInviteTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptInviteTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAcceptInviteTokenRequestWithBody constructs an http.Request for the AcceptInviteToken method, with any body, and a specified content type
+func NewAcceptInviteTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/invites/accept")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPreviewInviteRequest calls the generic PreviewInvite builder with application/json body
+func NewPreviewInviteRequest(server string, body PreviewInviteJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewInviteRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPreviewInviteRequestWithBody constructs an http.Request for the PreviewInvite method, with any body, and a specified content type
+func NewPreviewInviteRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/invites/preview")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11707,6 +12025,86 @@ func NewRevokeShareLinkRequest(server string, linkId int64) (*http.Request, erro
 	return req, nil
 }
 
+// NewAcceptShareLinkTokenRequest calls the generic AcceptShareLinkToken builder with application/json body
+func NewAcceptShareLinkTokenRequest(server string, body AcceptShareLinkTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptShareLinkTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAcceptShareLinkTokenRequestWithBody constructs an http.Request for the AcceptShareLinkToken method, with any body, and a specified content type
+func NewAcceptShareLinkTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/shares/accept")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPreviewShareLinkRequest calls the generic PreviewShareLink builder with application/json body
+func NewPreviewShareLinkRequest(server string, body PreviewShareLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewShareLinkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPreviewShareLinkRequestWithBody constructs an http.Request for the PreviewShareLink method, with any body, and a specified content type
+func NewPreviewShareLinkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/shares/preview")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetShareLinkRequest constructs an http.Request for the GetShareLink method
 func NewGetShareLinkRequest(server string, token LinkToken) (*http.Request, error) {
 	var err error
@@ -12357,18 +12755,50 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /incidents/{incidentId}/snooze (the `SnoozeIncident` operationId).
 	SnoozeIncidentWithResponse(ctx context.Context, incidentId IncidentId, body SnoozeIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*SnoozeIncidentResponse, error)
 
-	// GetInviteWithResponse What an invite link offers, for the signed-in user
+	// AcceptInviteTokenWithBodyWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error)
+
+	// AcceptInviteTokenWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithResponse(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error)
+
+	// PreviewInviteWithBodyWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error)
+
+	// PreviewInviteWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithResponse(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error)
+
+	// GetInviteWithResponse What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetInviteResponse, error)
 
-	// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only)
+	// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*AcceptInviteResponse, error)
 
 	// ListKeysWithResponse SSH key fingerprints seen in standard authorized_keys files
@@ -13111,25 +13541,59 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /share-links/{linkId} (the `RevokeShareLink` operationId).
 	RevokeShareLinkWithResponse(ctx context.Context, linkId int64, reqEditors ...RequestEditorFn) (*RevokeShareLinkResponse, error)
 
-	// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkTokenWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error)
+
+	// AcceptShareLinkTokenWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithResponse(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error)
+
+	// PreviewShareLinkWithBodyWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error)
+
+	// PreviewShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithResponse(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error)
+
+	// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLinkWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetShareLinkResponse, error)
 
-	// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithBodyWithResponse(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error)
 
-	// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithResponse(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error)
 
 	// ListTokensWithResponse Your API tokens in this account (browser sessions only)
@@ -15167,6 +15631,102 @@ func (r SnoozeIncidentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SnoozeIncidentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AcceptInviteTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AccountMembership
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptInviteTokenResponse) GetJSON200() *AccountMembership {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AcceptInviteTokenResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptInviteTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptInviteTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptInviteTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptInviteTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PreviewInviteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InvitePreview
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewInviteResponse) GetJSON200() *InvitePreview {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PreviewInviteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewInviteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewInviteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewInviteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewInviteResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18809,6 +19369,102 @@ func (r RevokeShareLinkResponse) ContentType() string {
 	return ""
 }
 
+type AcceptShareLinkTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GroupShare
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptShareLinkTokenResponse) GetJSON200() *GroupShare {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AcceptShareLinkTokenResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptShareLinkTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptShareLinkTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptShareLinkTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptShareLinkTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PreviewShareLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SharePreview
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewShareLinkResponse) GetJSON200() *SharePreview {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PreviewShareLinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewShareLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewShareLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewShareLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewShareLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetShareLinkResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -19826,11 +20482,65 @@ func (c *ClientWithResponses) SnoozeIncidentWithResponse(ctx context.Context, in
 	return ParseSnoozeIncidentResponse(rsp)
 }
 
-// GetInviteWithResponse What an invite link offers, for the signed-in user
+// AcceptInviteTokenWithBodyWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *ClientWithResponses) AcceptInviteTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error) {
+	rsp, err := c.AcceptInviteTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptInviteTokenResponse(rsp)
+}
+
+// AcceptInviteTokenWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *ClientWithResponses) AcceptInviteTokenWithResponse(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error) {
+	rsp, err := c.AcceptInviteToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptInviteTokenResponse(rsp)
+}
+
+// PreviewInviteWithBodyWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *ClientWithResponses) PreviewInviteWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error) {
+	rsp, err := c.PreviewInviteWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewInviteResponse(rsp)
+}
+
+// PreviewInviteWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *ClientWithResponses) PreviewInviteWithResponse(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error) {
+	rsp, err := c.PreviewInvite(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewInviteResponse(rsp)
+}
+
+// GetInviteWithResponse What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) GetInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetInviteResponse, error) {
 	rsp, err := c.GetInvite(ctx, token, reqEditors...)
 	if err != nil {
@@ -19839,11 +20549,13 @@ func (c *ClientWithResponses) GetInviteWithResponse(ctx context.Context, token L
 	return ParseGetInviteResponse(rsp)
 }
 
-// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only)
+// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*AcceptInviteResponse, error) {
 	rsp, err := c.AcceptInvite(ctx, token, reqEditors...)
 	if err != nil {
@@ -21216,11 +21928,65 @@ func (c *ClientWithResponses) RevokeShareLinkWithResponse(ctx context.Context, l
 	return ParseRevokeShareLinkResponse(rsp)
 }
 
-// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it
+// AcceptShareLinkTokenWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *ClientWithResponses) AcceptShareLinkTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error) {
+	rsp, err := c.AcceptShareLinkTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptShareLinkTokenResponse(rsp)
+}
+
+// AcceptShareLinkTokenWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *ClientWithResponses) AcceptShareLinkTokenWithResponse(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error) {
+	rsp, err := c.AcceptShareLinkToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptShareLinkTokenResponse(rsp)
+}
+
+// PreviewShareLinkWithBodyWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *ClientWithResponses) PreviewShareLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error) {
+	rsp, err := c.PreviewShareLinkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewShareLinkResponse(rsp)
+}
+
+// PreviewShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *ClientWithResponses) PreviewShareLinkWithResponse(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error) {
+	rsp, err := c.PreviewShareLink(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewShareLinkResponse(rsp)
+}
+
+// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) GetShareLinkWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetShareLinkResponse, error) {
 	rsp, err := c.GetShareLink(ctx, token, reqEditors...)
 	if err != nil {
@@ -21229,11 +21995,13 @@ func (c *ClientWithResponses) GetShareLinkWithResponse(ctx context.Context, toke
 	return ParseGetShareLinkResponse(rsp)
 }
 
-// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptShareLinkWithBodyWithResponse(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error) {
 	rsp, err := c.AcceptShareLinkWithBody(ctx, token, contentType, body, reqEditors...)
 	if err != nil {
@@ -21242,11 +22010,12 @@ func (c *ClientWithResponses) AcceptShareLinkWithBodyWithResponse(ctx context.Co
 	return ParseAcceptShareLinkResponse(rsp)
 }
 
-// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptShareLinkWithResponse(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error) {
 	rsp, err := c.AcceptShareLink(ctx, token, body, reqEditors...)
 	if err != nil {
@@ -22679,6 +23448,72 @@ func ParseSnoozeIncidentResponse(rsp *http.Response) (*SnoozeIncidentResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Incident
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAcceptInviteTokenResponse parses an HTTP response from a AcceptInviteTokenWithResponse call
+func ParseAcceptInviteTokenResponse(rsp *http.Response) (*AcceptInviteTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptInviteTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AccountMembership
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewInviteResponse parses an HTTP response from a PreviewInviteWithResponse call
+func ParsePreviewInviteResponse(rsp *http.Response) (*PreviewInviteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewInviteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InvitePreview
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -25195,6 +26030,72 @@ func ParseRevokeShareLinkResponse(rsp *http.Response) (*RevokeShareLinkResponse,
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAcceptShareLinkTokenResponse parses an HTTP response from a AcceptShareLinkTokenWithResponse call
+func ParseAcceptShareLinkTokenResponse(rsp *http.Response) (*AcceptShareLinkTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptShareLinkTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupShare
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewShareLinkResponse parses an HTTP response from a PreviewShareLinkWithResponse call
+func ParsePreviewShareLinkResponse(rsp *http.Response) (*PreviewShareLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewShareLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SharePreview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

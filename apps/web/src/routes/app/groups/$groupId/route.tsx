@@ -196,7 +196,8 @@ function GroupLayout() {
       )}
       {needsPlan && canRun && (
         <Notice className="mb-6">
-          This group requires an approved plan for cleanups and updates.{' '}
+          This group requires an approved plan for cleanups, updates, and
+          reboots.{' '}
           {canPlan
             ? 'Propose one here, then approve and run it on the '
             : 'Its owner proposes and approves plans on their '}

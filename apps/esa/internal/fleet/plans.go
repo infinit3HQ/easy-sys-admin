@@ -94,9 +94,9 @@ func (s *Service) ProposePlan(ctx context.Context, a Actor, body PlanBody) (Plan
 		return PlanView{}, err
 	}
 	switch body.Kind {
-	case RunMeasure, RunClean, RunUpdate:
+	case RunMeasure, RunClean, RunUpdate, RunReboot:
 	default:
-		return PlanView{}, invalid("kind", "must be measure, clean, or update")
+		return PlanView{}, invalid("kind", "must be measure, clean, update, or reboot")
 	}
 	if body.GroupID == nil && len(body.ServerIDs) == 0 {
 		return PlanView{}, invalid("serverIds", "pick a group or at least one server")
@@ -111,6 +111,9 @@ func (s *Service) ProposePlan(ctx context.Context, a Actor, body PlanBody) (Plan
 		body.UpdateMode, body.Hold, body.RebootIfRequired = "", nil, false
 		body.ObserveSeconds, body.CanaryServerIDs, body.WaitAfterCanaries = 0, nil, false
 		body.Packages = nil
+	}
+	if body.Kind == RunReboot {
+		body.BuildCache, body.VSCode, body.Journal, body.JournalSize = false, false, false, ""
 	}
 	if body.WaitAfterCanaries && len(body.CanaryServerIDs) == 0 {
 		return PlanView{}, invalid("waitAfterCanaries", "pick a canary to wait after")

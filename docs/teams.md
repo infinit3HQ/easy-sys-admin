@@ -18,7 +18,7 @@ An account owns servers, groups, runs, alerts, channels, certificates, tokens, a
 
 **Extra teams** give admin rights on chosen server groups. A member of an extra team can, on those groups and their servers, start runs, act on services and containers, read logs, check updates, and edit that group's own settings. They still cannot add, move, or delete servers, create or delete groups, share groups, or change alerts, channels, certificates, members, or teams. An extra team can also hold a group another organization shares in. On an `operate` share that raises the member to admin, and the share still caps the role at admin. On a `view` share it adds nothing. An owner or admin creates extra teams and chooses their members and groups.
 
-**Invite.** A one-time link `{ESA_PUBLIC_URL}/invite/{token}`, valid 7 days. Only the SHA-256 of the token is stored. An optional email restricts who can accept, compared lowercase with the signed-in user's email. A password account can accept one only after it has opened its confirmation link. Without system mail, password accounts stay unconfirmed and need an open invite. Accepting adds the membership, deletes the invite, and switches the session to the organization. If the person is already a member, the invite is not used and the response says so (`alreadyMember`). Accepting needs a browser session. Only an owner can invite an owner. API tokens cannot create or accept invites.
+**Invite.** A one-time link `{ESA_PUBLIC_URL}/invite#{token}`, valid 7 days. Only the SHA-256 of the token is stored. See [Link tokens](#link-tokens) for why the token sits after the `#`. An optional email restricts who can accept, compared lowercase with the signed-in user's email. A password account can accept one only after it has opened its confirmation link. Without system mail, password accounts stay unconfirmed and need an open invite. Accepting adds the membership, deletes the invite, and switches the session to the organization. If the person is already a member, the invite is not used and the response says so (`alreadyMember`). Accepting needs a browser session. Only an owner can invite an owner. API tokens cannot create or accept invites.
 
 **Group share.** An organization, or a personal space, shares one group with another organization. The share covers the servers in the group at the time of each request. Access is `view` or `operate`.
 
@@ -29,7 +29,13 @@ An account owns servers, groups, runs, alerts, channels, certificates, tokens, a
 - Owners and admins of the owning account manage links, access changes, and stopping a share. Owners and admins of the receiving organization can remove a shared group.
 - A personal space cannot receive a share.
 
-**Share link.** A one-time link `{ESA_PUBLIC_URL}/share/{token}`, valid 7 days, created by an owner or admin of the owning account with an access level. The person accepting must be an owner or admin of the receiving organization and picks that organization. The receiver cannot be the owner or a personal space, and the group must not already be shared with it. API tokens cannot create or accept share links.
+**Share link.** A one-time link `{ESA_PUBLIC_URL}/share#{token}`, valid 7 days, created by an owner or admin of the owning account with an access level. The person accepting must be an owner or admin of the receiving organization and picks that organization. The receiver cannot be the owner or a personal space, and the group must not already be shared with it. API tokens cannot create or accept share links.
+
+### Link tokens
+
+An invite or share link carries its token in the URL fragment, the part after `#`. Browsers do not send the fragment to a server, so the reverse proxy's access log never sees the token. The page (`apps/web/src/routes/invite.index.tsx`, `share.index.tsx`) reads the token, keeps it in the tab's session storage, removes it from the address bar, and sends it in the body of `POST /api/v1/invites/preview` and `/invites/accept`, or `/shares/preview` and `/shares/accept`. When the visitor must sign in first, the sign-in round trip returns to the bare `/invite` or `/share` page, which reads the stored token, so the token never travels in a `return_to` URL. The token is dropped from storage once the link is used or known to be invalid.
+
+Links issued before this change have the token in the path, `/invite/{token}` and `/share/{token}`. They keep working until they expire: the page stores the token and moves to the bare address. The API still serves the path forms (`GET /invites/{token}`, `POST /invites/{token}/accept`, and the share equivalents) and marks them deprecated. `api.RedactPath` keeps redacting the token segment of all of these paths in esa's own logs.
 
 ## Rules that keep this safe
 

@@ -221,7 +221,7 @@ func (s *Service) prepareRun(ctx context.Context, a Actor, req RunRequest, q *st
 	if gaps := helperGaps(actions, servers); len(gaps) > 0 {
 		return store.Run{}, &ConflictError{Code: proto.CodeIncompatible, Message: "reinstall the helper on these servers first, or leave them out: " + joinComma(gaps)}
 	}
-	if (req.Kind == RunUpdate || req.Kind == RunClean) && !req.FromPlan && s.needsPlan(ctx, group, servers) {
+	if (req.Kind == RunUpdate || req.Kind == RunClean || req.Kind == RunReboot) && !req.FromPlan && s.needsPlan(ctx, group, servers) {
 		return store.Run{}, invalid("kind", "this group requires an approved plan")
 	}
 

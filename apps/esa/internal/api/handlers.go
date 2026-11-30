@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/auth"
@@ -57,12 +58,21 @@ func Mount(mux *http.ServeMux, fl *fleet.Service, sessions *auth.Sessions, authC
 // tokenPathPrefixes are paths whose next segment is a secret token. Enroll
 // tokens let anyone enroll a server, invite and share tokens let anyone join
 // a team or receive a group, until they are used. /invite/ and /share/ are
-// the web app's pages; they are listed in case they ever reach Go.
+// the web app's pages; they are listed in case they ever reach Go. New
+// invite and share links carry the token in the fragment and the request
+// body, but links issued before that still use these paths until they
+// expire.
 var tokenPathPrefixes = []string{"/enroll/", "/api/v1/invites/", "/api/v1/shares/", "/invite/", "/share/"}
+
+// tokenFreePaths sit under a token prefix but take the token in the body.
+var tokenFreePaths = []string{"/api/v1/invites/preview", "/api/v1/invites/accept", "/api/v1/shares/preview", "/api/v1/shares/accept"}
 
 // RedactPath replaces the token segment of the paths in tokenPathPrefixes
 // with [redacted], so request and error logs never carry those tokens.
 func RedactPath(p string) string {
+	if slices.Contains(tokenFreePaths, p) {
+		return p
+	}
 	for _, prefix := range tokenPathPrefixes {
 		rest, ok := strings.CutPrefix(p, prefix)
 		if !ok || rest == "" {

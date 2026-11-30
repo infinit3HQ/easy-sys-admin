@@ -224,6 +224,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invites/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What an invite link offers, for the signed-in user. The token travels in the body, not the path. */
+        post: operations["previewInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path. */
+        post: operations["acceptInviteToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invites/{token}": {
         parameters: {
             query?: never;
@@ -234,7 +268,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** What an invite link offers, for the signed-in user */
+        /**
+         * What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
+         * @deprecated
+         */
         get: operations["getInvite"];
         put?: never;
         post?: never;
@@ -256,7 +293,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join the organization and switch this session to it (browser sessions only) */
+        /**
+         * Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
+         * @deprecated
+         */
         post: operations["acceptInvite"];
         delete?: never;
         options?: never;
@@ -963,6 +1003,40 @@ export interface paths {
         patch: operations["updateGroupShare"];
         trace?: never;
     };
+    "/shares/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path. */
+        post: operations["previewShareLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path. */
+        post: operations["acceptShareLinkToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/{token}": {
         parameters: {
             query?: never;
@@ -973,7 +1047,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** What a share link offers, and which of the caller's teams can accept it */
+        /**
+         * What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
+         * @deprecated
+         */
         get: operations["getShareLink"];
         put?: never;
         post?: never;
@@ -995,7 +1072,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only) */
+        /**
+         * Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
+         * @deprecated
+         */
         post: operations["acceptShareLink"];
         delete?: never;
         options?: never;
@@ -1990,7 +2070,7 @@ export interface components {
         };
         CreatedInvite: {
             invite: components["schemas"]["Invite"];
-            /** @description The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once. */
+            /** @description The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once. */
             url: string;
         };
         InvitePreview: {
@@ -2056,7 +2136,7 @@ export interface components {
         };
         CreatedShareLink: {
             link: components["schemas"]["ShareLink"];
-            /** @description The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once. */
+            /** @description The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once. */
             url: string;
         };
         SharePreview: {
@@ -2072,6 +2152,16 @@ export interface components {
         AcceptShareRequest: {
             /** Format: int64 */
             teamId: number;
+        };
+        AcceptShareTokenRequest: {
+            /** @description The secret part of the share link, after the # in the URL. */
+            token: string;
+            /** Format: int64 */
+            teamId: number;
+        };
+        LinkTokenRequest: {
+            /** @description The secret part of an invite or share link, after the # in the URL. */
+            token: string;
         };
         ActionResult: {
             ok: boolean;
@@ -2914,7 +3004,7 @@ export interface components {
             maxFailures: number;
             /** @description Require two distinct current admins to approve a plan. Requires planRequired. Only a person can weaken this rule. */
             twoApprovers: boolean;
-            /** @description An interactive update or cleanup must be an approved plan. A schedule still runs. */
+            /** @description Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off. */
             planRequired: boolean;
         };
         HealthCheck: {
@@ -3158,7 +3248,7 @@ export interface components {
         };
         PlanBody: {
             /** @enum {string} */
-            kind: "measure" | "clean" | "update";
+            kind: "measure" | "clean" | "update" | "reboot";
             /** Format: int64 */
             groupId?: number | null;
             serverIds?: number[];
@@ -3979,6 +4069,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Invite preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptInviteToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The new membership */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMembership"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -5175,6 +5315,56 @@ export interface operations {
         };
         responses: {
             /** @description The share */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupShare"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewShareLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Share preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptShareLinkToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptShareTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The new share */
             200: {
                 headers: {
                     [name: string]: unknown;
