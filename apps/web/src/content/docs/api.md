@@ -149,6 +149,7 @@ Live data read from a server through esa-helper.
 | POST | `/tokens` | Session or token | Create an API token for the CLI or an MCP client. The secret is shown once. |
 | DELETE | `/tokens/{tokenId}` | Session or token | Revoke a token |
 | GET | `/activity` | Session or token | Audit log of the account, newest first (admins) |
+| GET | `/activity/verify` | Session or token | Check the account's audit hash chain (owners) |
 | GET | `/settings/ssh-key` | Session or token | The public key the control plane logs in to servers with |
 
 ## organizations

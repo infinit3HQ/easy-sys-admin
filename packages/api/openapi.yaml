@@ -2056,6 +2056,26 @@ paths:
               schema: { $ref: '#/components/schemas/ActivityList' }
         default: { $ref: '#/components/responses/Error' }
 
+  /activity/verify:
+    get:
+      operationId: verifyActivity
+      summary: Check the account's audit hash chain (owners)
+      description: |
+        Walks the chained audit rows of the account from the oldest row still
+        kept to the newest, and recomputes each hash. Stops at the first row
+        that does not match. This finds rows edited or deleted from the
+        middle or the newest end of the log. Someone with write access to the
+        database can still rewrite the whole chain; an audit export keeps an
+        outside copy to compare against.
+      tags: [settings]
+      responses:
+        '200':
+          description: Result of the check
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActivityVerification' }
+        default: { $ref: '#/components/responses/Error' }
+
   /settings/ssh-key:
     get:
       operationId: getSSHKey
@@ -4127,6 +4147,36 @@ components:
         keptUntilDeletion: { type: boolean, description: True when the install has not set ESA_AUDIT_RETENTION. Rows stay until the account is deleted. }
         retentionHours: { type: integer, description: How old a row must be before a prune can delete it. Zero when rows are kept until deletion. }
         holdUntil: { type: string, format: date-time, nullable: true, description: 'While this time is in the future, pruning deletes nothing. Only the install can set it.' }
+
+    ActivityVerification:
+      type: object
+      required: [ok, checked, legacy, unchained]
+      properties:
+        ok: { type: boolean, description: True when every chained row matched and the newest row is the chain head. }
+        checked: { type: integer, description: Chained rows that matched before the check stopped. }
+        legacy: { type: integer, format: int64, description: Rows written before the chain started. They have no hash and are not checked. }
+        unchained:
+          type: integer
+          format: int64
+          description: Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+        chainStart: { type: string, format: date-time, nullable: true, description: Time of the oldest chained row still kept. }
+        mismatch:
+          description: The first row that does not match. Empty when ok is true.
+          type: object
+          allOf: [{ $ref: '#/components/schemas/ActivityMismatch' }]
+          nullable: true
+
+    ActivityMismatch:
+      type: object
+      required: [id, reason]
+      properties:
+        id: { type: integer, format: int64, description: 'The audit row. For reason head, the newest row the chain head names.' }
+        action: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        reason:
+          type: string
+          enum: [hash, link, head]
+          description: 'hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.'
 
     SSHKey:
       type: object

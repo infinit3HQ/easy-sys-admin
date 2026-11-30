@@ -274,7 +274,27 @@ Recorded actions include:
 
 When someone acts on a server through a share, the entry goes to the owning account with `via_account_id`, and a copy goes to the caller's account with `owner_account_id`. Reading logs is recorded too, because logs can hold secrets.
 
-Owners and admins read the log on the Activity page or through `GET /api/v1/activity` (100 entries by default, at most 500). Entries are kept until their account is deleted, or for `ESA_AUDIT_RETENTION` when that is set (see [configuration.md](configuration.md)). If a user is deleted, their entries stay with the user set to empty.
+Owners and admins read the log on the Activity page or through `GET /api/v1/activity` (100 entries by default, at most 5000). Entries are kept until their account is deleted, or for `ESA_AUDIT_RETENTION` when that is set (see [configuration.md](configuration.md)). If a user is deleted, their entries stay with the user set to empty.
+
+### Hash chain
+
+Each account's entries form one hash chain. A new row stores `prev_hash`, the hash of the account's previous row, and `hash`:
+
+```
+hash = SHA-256(prev_hash || canonical)
+canonical = ["esa-audit-v1", id, account_id, user_id or null, action, target, source, created_at, detail]
+```
+
+`canonical` is compact JSON with no spaces and no HTML escaping. `created_at` is UTC with six fractional digits, for example `2026-01-02T03:04:05.000006Z`. `detail` is the stored JSON with object keys sorted and numbers as PostgreSQL prints them. The first row of a chain hashes an empty `prev_hash`. `hash_version` on the row names the encoding, so it can change later without breaking older rows. `apps/esa/internal/store/audit_chain.go` holds the code, and `TestAuditHashVersionOneIsStable` pins one example.
+
+- Rows written before the chain shipped have no hash. The chain starts at the first new row of each account. Install-wide rows with no account (`audit.prune`) are not chained.
+- When someone acts through a share, the owner's entry and the caller's copy each go in their own account's chain.
+- `audit_chains` holds each account's chain head: the newest row's id, hash, and time. A writer locks that row, so one account's entries are chained one at a time. Entries written inside a transaction are queued and chained as its last step, under the head lock, and commit with the change. A rolled-back change leaves no entry and does not move the head. The writer first takes `FOR KEY SHARE` on the account and user rows (the lock their foreign keys take anyway), then the heads in account id order. So a transaction that holds a head never waits for another lock, and two writers cannot deadlock (`TestAuditChainUnderConcurrentWriters`).
+- Times never go backwards along a chain, even between control plane processes with different clocks. The retention prune deletes by time and id, so it removes only the oldest end of each chain. The check treats the oldest row still kept as the anchor and trusts its `prev_hash`.
+
+Owners can check the chain on the Activity page ("Check the chain") or with `GET /api/v1/activity/verify`. The check reads one snapshot, walks every chained row in id order, recomputes each hash, and compares the newest row with the chain head. It returns how many rows matched and the first row that does not, with a reason: `hash` (the row was edited), `link` (a row before it was deleted or rewritten), or `head` (the newest rows are missing). When retention has removed every chained row, the head is old enough to have been pruned and the check passes. It also counts rows without a hash after the chain started. An older control plane process writes those during an upgrade; otherwise someone added them to the database directly. The check is limited to 20 runs a minute per account.
+
+What this does not do: someone with write access to the database can rewrite the whole chain from any row onward, including the head, and the check will pass. Deleting the oldest rows looks the same as retention. An audit export keeps a copy outside esa that the database cannot change, so it can prove what was there.
 
 ## Reporting a vulnerability
 

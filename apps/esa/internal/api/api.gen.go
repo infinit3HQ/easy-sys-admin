@@ -44,6 +44,27 @@ func (e ActivityEntrySource) Valid() bool {
 	}
 }
 
+// Defines values for ActivityMismatchReason.
+const (
+	Hash ActivityMismatchReason = "hash"
+	Head ActivityMismatchReason = "head"
+	Link ActivityMismatchReason = "link"
+)
+
+// Valid indicates whether the value is a known member of the ActivityMismatchReason enum.
+func (e ActivityMismatchReason) Valid() bool {
+	switch e {
+	case Hash:
+		return true
+	case Head:
+		return true
+	case Link:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertSeverity.
 const (
 	AlertSeverityCritical AlertSeverity = "critical"
@@ -999,6 +1020,42 @@ type ActivityList struct {
 
 	// RetentionHours How old a row must be before a prune can delete it. Zero when rows are kept until deletion.
 	RetentionHours int `json:"retentionHours"`
+}
+
+// ActivityMismatch defines model for ActivityMismatch.
+type ActivityMismatch struct {
+	Action    *string    `json:"action,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// Id The audit row. For reason head, the newest row the chain head names.
+	Id int64 `json:"id"`
+
+	// Reason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+	Reason ActivityMismatchReason `json:"reason"`
+}
+
+// ActivityMismatchReason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+type ActivityMismatchReason string
+
+// ActivityVerification defines model for ActivityVerification.
+type ActivityVerification struct {
+	// ChainStart Time of the oldest chained row still kept.
+	ChainStart *time.Time `json:"chainStart,omitempty"`
+
+	// Checked Chained rows that matched before the check stopped.
+	Checked int `json:"checked"`
+
+	// Legacy Rows written before the chain started. They have no hash and are not checked.
+	Legacy int64 `json:"legacy"`
+
+	// Mismatch The first row that does not match. Empty when ok is true.
+	Mismatch *ActivityMismatch `json:"mismatch,omitempty"`
+
+	// Ok True when every chained row matched and the newest row is the chain head.
+	Ok bool `json:"ok"`
+
+	// Unchained Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+	Unchained int64 `json:"unchained"`
 }
 
 // AddCertRequest defines model for AddCertRequest.
@@ -2935,6 +2992,9 @@ type ServerInterface interface {
 	// ListActivity Audit log of the account, newest first (admins)
 	// (GET /activity)
 	ListActivity(w http.ResponseWriter, r *http.Request, params ListActivityParams)
+	// VerifyActivity Check the account's audit hash chain (owners)
+	// (GET /activity/verify)
+	VerifyActivity(w http.ResponseWriter, r *http.Request)
 	// CreateAgentServer Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	// (POST /agent-servers)
 	CreateAgentServer(w http.ResponseWriter, r *http.Request)
@@ -3345,6 +3405,20 @@ func (siw *ServerInterfaceWrapper) ListActivity(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyActivity operation middleware
+func (siw *ServerInterfaceWrapper) VerifyActivity(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyActivity(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6714,6 +6788,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens", wrapper.CreateToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{tokenId}", wrapper.RevokeToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity", wrapper.ListActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/verify", wrapper.VerifyActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key", wrapper.GetSSHKey)
 
 	return m
@@ -6749,6 +6824,44 @@ type ListActivitydefaultJSONResponse struct {
 }
 
 func (response ListActivitydefaultJSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyActivityRequestObject struct {
+}
+
+type VerifyActivityResponseObject interface {
+	VisitVerifyActivityResponse(w http.ResponseWriter) error
+}
+
+type VerifyActivity200JSONResponse ActivityVerification
+
+func (response VerifyActivity200JSONResponse) VisitVerifyActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyActivitydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response VerifyActivitydefaultJSONResponse) VisitVerifyActivityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -11513,6 +11626,9 @@ type StrictServerInterface interface {
 	// ListActivity Audit log of the account, newest first (admins)
 	// (GET /activity)
 	ListActivity(ctx context.Context, request ListActivityRequestObject) (ListActivityResponseObject, error)
+	// VerifyActivity Check the account's audit hash chain (owners)
+	// (GET /activity/verify)
+	VerifyActivity(ctx context.Context, request VerifyActivityRequestObject) (VerifyActivityResponseObject, error)
 	// CreateAgentServer Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	// (POST /agent-servers)
 	CreateAgentServer(ctx context.Context, request CreateAgentServerRequestObject) (CreateAgentServerResponseObject, error)
@@ -11948,6 +12064,30 @@ func (sh *strictHandler) ListActivity(w http.ResponseWriter, r *http.Request, pa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListActivityResponseObject); ok {
 		if err := validResponse.VisitListActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VerifyActivity operation middleware
+func (sh *strictHandler) VerifyActivity(w http.ResponseWriter, r *http.Request) {
+	var request VerifyActivityRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VerifyActivity(ctx, request.(VerifyActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VerifyActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VerifyActivityResponseObject); ok {
+		if err := validResponse.VisitVerifyActivityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

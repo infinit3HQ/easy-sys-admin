@@ -1799,6 +1799,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check the account's audit hash chain (owners)
+         * @description Walks the chained audit rows of the account from the oldest row still
+         *     kept to the newest, and recomputes each hash. Stops at the first row
+         *     that does not match. This finds rows edited or deleted from the
+         *     middle or the newest end of the log. Someone with write access to the
+         *     database can still rewrite the whole chain; an audit export keeps an
+         *     outside copy to compare against.
+         */
+        get: operations["verifyActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/ssh-key": {
         parameters: {
             query?: never;
@@ -3509,6 +3534,44 @@ export interface components {
              * @description While this time is in the future, pruning deletes nothing. Only the install can set it.
              */
             holdUntil?: string | null;
+        };
+        ActivityVerification: {
+            /** @description True when every chained row matched and the newest row is the chain head. */
+            ok: boolean;
+            /** @description Chained rows that matched before the check stopped. */
+            checked: number;
+            /**
+             * Format: int64
+             * @description Rows written before the chain started. They have no hash and are not checked.
+             */
+            legacy: number;
+            /**
+             * Format: int64
+             * @description Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+             */
+            unchained: number;
+            /**
+             * Format: date-time
+             * @description Time of the oldest chained row still kept.
+             */
+            chainStart?: string | null;
+            /** @description The first row that does not match. Empty when ok is true. */
+            mismatch?: components["schemas"]["ActivityMismatch"] | null;
+        };
+        ActivityMismatch: {
+            /**
+             * Format: int64
+             * @description The audit row. For reason head, the newest row the chain head names.
+             */
+            id: number;
+            action?: string;
+            /** Format: date-time */
+            createdAt?: string | null;
+            /**
+             * @description hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+             * @enum {string}
+             */
+            reason: "hash" | "link" | "head";
         };
         SSHKey: {
             publicKey: string;
@@ -6548,6 +6611,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    verifyActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result of the check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVerification"];
                 };
             };
             default: components["responses"]["Error"];

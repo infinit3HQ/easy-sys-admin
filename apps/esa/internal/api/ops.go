@@ -533,6 +533,25 @@ func (h *Handlers) ListActivity(ctx context.Context, req ListActivityRequestObje
 		KeptUntilDeletion: es.KeptUntilDeletion, RetentionHours: es.RetentionHours, HoldUntil: es.HoldUntil}, nil
 }
 
+func (h *Handlers) VerifyActivity(ctx context.Context, _ VerifyActivityRequestObject) (VerifyActivityResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.VerifyAudit(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	out := VerifyActivity200JSONResponse{Ok: v.OK, Checked: v.Checked, Legacy: v.Legacy, Unchained: v.Unchained, ChainStart: v.ChainStart}
+	if m := v.Mismatch; m != nil {
+		out.Mismatch = &ActivityMismatch{Id: m.ID, CreatedAt: m.CreatedAt, Reason: ActivityMismatchReason(m.Reason)}
+		if m.Action != "" {
+			out.Mismatch.Action = &m.Action
+		}
+	}
+	return out, nil
+}
+
 func (h *Handlers) GetSSHKey(ctx context.Context, _ GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error) {
 	a, err := actor(ctx)
 	if err != nil {

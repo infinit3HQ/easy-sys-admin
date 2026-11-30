@@ -105,7 +105,7 @@ All packages are under `apps/esa/internal`.
 | Digest   | 1 hour   | 3 minutes       | `fleet.SendDigests`: on Monday after 08:00 UTC, sends one summary per space to its channels. Unreachable servers, security updates waiting 7 days, and security notices that are still open. A repeated subject is listed once. An empty week sends nothing. A control plane that is down on Monday skips that week. A second run the same Monday does not send again.                                                                              |
 | Certs    | 12 hours | 3 minutes       | `fleet.CheckCerts`: one process holds it for an hour. Connects to each certificate target and updates expiry alerts.                                                                                                                                                                                                                                                                                                                                |
 | Scan     | 1 hour   | 6 minutes       | `fleet.AutoScan`: only when `ESA_SCANNER` is set. One process holds it for 50 minutes, updates the local scanner database, and scans ready servers. Another process does not download or scan in that window.                                                                                                                                                                                                                                       |
-| Audit    | 1 hour   | 4 minutes       | `fleet.PruneAudit`: deletes audit rows older than `ESA_AUDIT_RETENTION`. One process holds the lease for 30 minutes; another skips that prune. Unset does nothing. `ESA_AUDIT_HOLD_UNTIL` stops the delete while that time is in the future. The ledger and the prune entry are written after a delete.                                                                                                                                             |
+| Audit    | 1 hour   | 4 minutes       | `fleet.PruneAudit`: deletes audit rows older than `ESA_AUDIT_RETENTION`, oldest first by time and id, so each account's hash chain loses only its oldest end. One process holds the lease for 30 minutes; another skips that prune. Unset does nothing. `ESA_AUDIT_HOLD_UNTIL` stops the delete while that time is in the future. The ledger and the prune entry are written after a delete.                                                        |
 
 Polling details from `apps/esa/internal/fleet/poll.go`:
 
@@ -138,14 +138,15 @@ A session works in one account at a time. An account can share a group, and the 
 
 Identity and access:
 
-| Table         | Holds                                                                                                                                                |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accounts`    | Personal spaces and organizations. `admin_team_name` and `viewer_team_name` are the role labels.                                                     |
-| `users`       | People. The first sign-in stores its issuer and subject. `user_identities` records later providers. The same verified email joins the existing user. |
-| `memberships` | A user's role (`owner`, `admin`, `viewer`) in an account.                                                                                            |
-| `sessions`    | Signed-in browsers. Stores the SHA-256 of the cookie token only.                                                                                     |
-| `api_tokens`  | CLI and MCP tokens. Stores the SHA-256 of the token, its scopes, and its expiry.                                                                     |
-| `audit_log`   | Who did what, in which account, from which source (`web`, `api`, `mcp`, `system`).                                                                   |
+| Table          | Holds                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accounts`     | Personal spaces and organizations. `admin_team_name` and `viewer_team_name` are the role labels.                                                     |
+| `users`        | People. The first sign-in stores its issuer and subject. `user_identities` records later providers. The same verified email joins the existing user. |
+| `memberships`  | A user's role (`owner`, `admin`, `viewer`) in an account.                                                                                            |
+| `sessions`     | Signed-in browsers. Stores the SHA-256 of the cookie token only.                                                                                     |
+| `api_tokens`   | CLI and MCP tokens. Stores the SHA-256 of the token, its scopes, and its expiry.                                                                     |
+| `audit_log`    | Who did what, in which account, from which source (`web`, `api`, `mcp`, `system`). New rows carry `prev_hash` and `hash` (see security.md).          |
+| `audit_chains` | The head of each account's audit hash chain: newest row id, hash, and time. Writers lock it.                                                         |
 
 Teams and sharing:
 

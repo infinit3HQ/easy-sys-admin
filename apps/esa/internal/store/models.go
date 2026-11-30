@@ -12,6 +12,7 @@ func Models() []any {
 		&Membership{},
 		&Session{},
 		&AuditEntry{},
+		&AuditChain{},
 		&RetentionRun{},
 		&AccountKey{},
 		&Group{},
@@ -269,9 +270,26 @@ type AuditEntry struct {
 	Source    string `gorm:"not null;check:audit_log_source_check,source IN ('web','api','mcp','system')"`
 	// audit_log_created_at lets the prune find old rows without a full scan.
 	CreatedAt time.Time `gorm:"not null;index:audit_log_account_time,priority:2,sort:desc;index:audit_log_created_at"`
+	// PrevHash and Hash chain the rows of one account (see audit_chain.go).
+	// Rows written before the chain existed, and rows with no account, have
+	// neither. HashVersion names the encoding; 0 means not hashed.
+	PrevHash    []byte
+	Hash        []byte
+	HashVersion int16 `gorm:"not null;default:0"`
 
 	Account *Account `gorm:"constraint:OnDelete:CASCADE"`
 	User    *User    `gorm:"constraint:OnDelete:SET NULL"`
+}
+
+// AuditChain is the head of one account's audit hash chain. Writers lock
+// this row, so entries of one account are chained one at a time.
+type AuditChain struct {
+	AccountID int64 `gorm:"primaryKey;autoIncrement:false"`
+	LastID    int64 `gorm:"not null;default:0"`
+	LastHash  []byte
+	LastAt    time.Time `gorm:"not null"`
+
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
 }
 
 // TableName keeps the table name singular, as "audit_log" reads better than "audit_entries".
