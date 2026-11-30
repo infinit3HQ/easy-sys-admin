@@ -103,6 +103,8 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - `container-update` refuses compose files others can write, and the `authorized_keys` audit does not follow a `~/.ssh` link that leads outside the home (`TestContainerUpdateRefusesFilesOthersCanWrite`, `TestAuthorizedKeysRefusesLinkedSSHDirectory`). The SSH installer checks the helper and its own script by hash on root-owned copies.
 - The helper refuses a protected, network or power unit under any of its alias names (`TestServiceActionRefusesAliasesOfProtectedUnits`), and refuses `upgrade-exec` over SSH.
 
+- A sudo login kept with `keepLogin` expires after `ESA_KEPT_LOGIN_TTL` (default `24h`). An expired login is never used, a job deletes it every minute with a `server.kept_login_expire` audit entry, and an admin can delete it sooner from the server's settings tab. Logins kept before this change expire one TTL after upgrade. Only admins of the owning organization see whether a login is kept (`TestKeptLoginExpires`, `TestDeleteKeptLogin`, `TestKeptLoginHiddenFromViewersAndShares`, `TestMigrateBackfillsKeptLoginExpiry`).
+
 ### Outbound agent and Rocky Linux 9
 
 - Outbound agent commands are signed with the account key and checked by the agent against a pin entered at install (`TestOutboundAgentCommandsAreSigned`, `TestAgentWithPinRunsOnlySignedCommands`). The pin is shown once with the credential.

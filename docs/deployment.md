@@ -299,6 +299,8 @@ Each current maintenance worker checks the original connections that hold its ad
 
 The published hosted policy is 365 days for audit rows and 90 days for resolved notice history and superseded vulnerability scan reports. Configure `ESA_AUDIT_RETENTION=8760h` and `ESA_REPORT_RETENTION=2160h` to enable that pruning. Compose and the deploy workflow pass these variables through; an unset variable keeps all history. Deployment does not enable deletion implicitly.
 
+Kept sudo logins expire after `ESA_KEPT_LOGIN_TTL`, default `24h`. Compose and the deploy workflow pass it through; leave it unset to keep the default, or set the GitHub environment variable to shorten or lengthen it (`5m` to `720h`).
+
 `ESA_AUDIT_HOLD_UNTIL` pauses both kinds of pruning. Unresolved notices and the latest scanner snapshot stay even when old. Keeping a stale latest snapshot prevents an expired scan from turning into a clean-looking empty list. Run reports, backup evidence receipts, and their idempotency keys remain until account deletion. Report pruning deletes at most 1000 resolved notices and 1000 superseded scans per hour, records a retention ledger row, and writes an audit entry. A second control plane cannot claim the same prune interval.
 
 ## Outbound servers

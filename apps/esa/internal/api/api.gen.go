@@ -948,6 +948,9 @@ type AccessReport = proto.AccessReport
 
 // AccountLimits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 type AccountLimits struct {
+	// KeptLoginTtlSeconds How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL).
+	KeptLoginTtlSeconds int `json:"keptLoginTtlSeconds"`
+
 	// MaxOrganizations Organizations one person can own, not counting their personal space.
 	MaxOrganizations int `json:"maxOrganizations"`
 
@@ -1016,10 +1019,10 @@ type AddServerRequest struct {
 	HostKey           string `json:"hostKey"`
 	HostsControlPlane *bool  `json:"hostsControlPlane,omitempty"`
 
-	// KeepLogin Store the login encrypted for later helper updates (owners only).
+	// KeepLogin Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
 	KeepLogin *bool `json:"keepLogin,omitempty"`
 
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login Login  `json:"login"`
 	Name  string `json:"name"`
 	Port  *int   `json:"port,omitempty"`
@@ -1820,7 +1823,7 @@ type LogList struct {
 	Items []LogLine `json:"items"`
 }
 
-// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 type Login struct {
 	Passphrase *string `json:"passphrase,omitempty"`
 
@@ -2137,7 +2140,10 @@ type RecoveryReport = proto.RecoveryReport
 
 // ReinstallRequest defines model for ReinstallRequest.
 type ReinstallRequest struct {
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// KeepLogin Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+	KeepLogin *bool `json:"keepLogin,omitempty"`
+
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login *Login `json:"login,omitempty"`
 }
 
@@ -2296,22 +2302,27 @@ type Server struct {
 	Enrollment ServerEnrollment  `json:"enrollment"`
 
 	// Exposure Hourly summary of public listeners and a few SSH and sudo flags. Null until the first collection. User lists and login addresses are not stored.
-	Exposure       *Exposure `json:"exposure,omitempty"`
-	GroupId        *int64    `json:"groupId,omitempty"`
-	GroupName      *string   `json:"groupName,omitempty"`
-	HasStoredLogin bool      `json:"hasStoredLogin"`
+	Exposure  *Exposure `json:"exposure,omitempty"`
+	GroupId   *int64    `json:"groupId,omitempty"`
+	GroupName *string   `json:"groupName,omitempty"`
+
+	// HasStoredLogin A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares.
+	HasStoredLogin bool `json:"hasStoredLogin"`
 
 	// HelperCheckedAt When the helper last said which actions it has. Null when it was never asked.
 	HelperCheckedAt *time.Time `json:"helperCheckedAt,omitempty"`
 
 	// HelperMissing Helper actions this control plane has that the installed helper does not. Reinstall the helper to add them. Empty when it has every action; actions a helper never reported are judged by the actions helpers had before they reported a list.
-	HelperMissing      *[]string      `json:"helperMissing,omitempty"`
-	HelperVersion      string         `json:"helperVersion"`
-	Host               string         `json:"host"`
-	HostKeyFingerprint string         `json:"hostKeyFingerprint"`
-	HostKeyMismatch    bool           `json:"hostKeyMismatch"`
-	HostsControlPlane  bool           `json:"hostsControlPlane"`
-	Id                 int64          `json:"id"`
+	HelperMissing      *[]string `json:"helperMissing,omitempty"`
+	HelperVersion      string    `json:"helperVersion"`
+	Host               string    `json:"host"`
+	HostKeyFingerprint string    `json:"hostKeyFingerprint"`
+	HostKeyMismatch    bool      `json:"hostKeyMismatch"`
+	HostsControlPlane  bool      `json:"hostsControlPlane"`
+	Id                 int64     `json:"id"`
+
+	// KeptLoginExpiresAt When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+	KeptLoginExpiresAt *time.Time     `json:"keptLoginExpiresAt,omitempty"`
 	LastError          string         `json:"lastError"`
 	LastSeenAt         *time.Time     `json:"lastSeenAt,omitempty"`
 	Metrics            *ServerMetrics `json:"metrics,omitempty"`
@@ -3229,6 +3240,9 @@ type ServerInterface interface {
 	// GetServerJobs Cron entries and systemd timers
 	// (GET /servers/{serverId}/jobs)
 	GetServerJobs(w http.ResponseWriter, r *http.Request, serverId ServerId)
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	// (DELETE /servers/{serverId}/kept-login)
+	DeleteKeptLogin(w http.ResponseWriter, r *http.Request, serverId ServerId)
 	// ApproveKeyBaseline Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	// (POST /servers/{serverId}/key-baseline)
 	ApproveKeyBaseline(w http.ResponseWriter, r *http.Request, serverId ServerId)
@@ -5655,6 +5669,32 @@ func (siw *ServerInterfaceWrapper) GetServerJobs(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteKeptLogin operation middleware
+func (siw *ServerInterfaceWrapper) DeleteKeptLogin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "serverId" -------------
+	var serverId ServerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serverId", r.PathValue("serverId"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serverId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteKeptLogin(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ApproveKeyBaseline operation middleware
 func (siw *ServerInterfaceWrapper) ApproveKeyBaseline(w http.ResponseWriter, r *http.Request) {
 
@@ -6620,6 +6660,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/enrollment", wrapper.RenewEnrollment)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/host-key", wrapper.AcceptHostKey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/helper", wrapper.ReinstallHelper)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/servers/{serverId}/kept-login", wrapper.DeleteKeptLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/metrics", wrapper.GetServerMetrics)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/updates/check", wrapper.CheckServerUpdates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/services", wrapper.ListServices)
@@ -10483,6 +10524,39 @@ func (response GetServerJobsdefaultJSONResponse) VisitGetServerJobsResponse(w ht
 	return err
 }
 
+type DeleteKeptLoginRequestObject struct {
+	ServerId ServerId `json:"serverId"`
+}
+
+type DeleteKeptLoginResponseObject interface {
+	VisitDeleteKeptLoginResponse(w http.ResponseWriter) error
+}
+
+type DeleteKeptLogin204Response struct {
+}
+
+func (response DeleteKeptLogin204Response) VisitDeleteKeptLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteKeptLogindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteKeptLogindefaultJSONResponse) VisitDeleteKeptLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ApproveKeyBaselineRequestObject struct {
 	ServerId ServerId `json:"serverId"`
 	Body     *ApproveKeyBaselineJSONRequestBody
@@ -11807,6 +11881,9 @@ type StrictServerInterface interface {
 	// GetServerJobs Cron entries and systemd timers
 	// (GET /servers/{serverId}/jobs)
 	GetServerJobs(ctx context.Context, request GetServerJobsRequestObject) (GetServerJobsResponseObject, error)
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	// (DELETE /servers/{serverId}/kept-login)
+	DeleteKeptLogin(ctx context.Context, request DeleteKeptLoginRequestObject) (DeleteKeptLoginResponseObject, error)
 	// ApproveKeyBaseline Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	// (POST /servers/{serverId}/key-baseline)
 	ApproveKeyBaseline(ctx context.Context, request ApproveKeyBaselineRequestObject) (ApproveKeyBaselineResponseObject, error)
@@ -14706,6 +14783,32 @@ func (sh *strictHandler) GetServerJobs(w http.ResponseWriter, r *http.Request, s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetServerJobsResponseObject); ok {
 		if err := validResponse.VisitGetServerJobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteKeptLogin operation middleware
+func (sh *strictHandler) DeleteKeptLogin(w http.ResponseWriter, r *http.Request, serverId ServerId) {
+	var request DeleteKeptLoginRequestObject
+
+	request.ServerId = serverId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteKeptLogin(ctx, request.(DeleteKeptLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteKeptLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteKeptLoginResponseObject); ok {
+		if err := validResponse.VisitDeleteKeptLoginResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

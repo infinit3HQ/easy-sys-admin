@@ -215,6 +215,9 @@ type ServerCredential struct {
 	Username  string    `gorm:"not null"`
 	SecretEnc string    `gorm:"not null"`
 	CreatedAt time.Time `gorm:"not null"`
+	// ExpiresAt is when the login stops being used and is deleted. Null only
+	// for rows written before expiry existed, until postMigrate sets it.
+	ExpiresAt *time.Time `gorm:"index"`
 
 	Server Server `gorm:"constraint:OnDelete:CASCADE"`
 }

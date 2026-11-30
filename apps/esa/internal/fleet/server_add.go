@@ -186,14 +186,18 @@ func (s *Service) storeLogin(ctx context.Context, q *store.Queries, serverID int
 	if err != nil {
 		return err
 	}
-	cred := store.ServerCredential{ServerID: serverID, Kind: kind, Username: l.User, SecretEnc: sealed, CreatedAt: s.now()}
+	// Keeping a login again replaces the old one and starts a fresh expiry.
+	now := s.now()
+	expires := now.Add(s.keptLoginTTL)
+	cred := store.ServerCredential{ServerID: serverID, Kind: kind, Username: l.User, SecretEnc: sealed, CreatedAt: now, ExpiresAt: &expires}
 	return q.Raw().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Omit(clause.Associations).Create(&cred).Error
 }
 
-// storedLogin decrypts a kept login, if there is one.
+// storedLogin decrypts a kept login, if there is one that has not expired.
+// An expired login is never used, even before ExpireKeptLogins deletes it.
 func (s *Service) storedLogin(ctx context.Context, serverID int64) (remote.LoginAuth, bool, error) {
 	var cred store.ServerCredential
-	err := s.db.WithContext(ctx).Where("server_id = ?", serverID).Take(&cred).Error
+	err := s.db.WithContext(ctx).Where("server_id = ? AND expires_at > ?", serverID, s.now()).Take(&cred).Error
 	if mapStore(err) == ErrNotFound {
 		return remote.LoginAuth{}, false, nil
 	}

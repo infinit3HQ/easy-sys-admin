@@ -86,7 +86,10 @@ type Deps struct {
 	// samples and hourly averages are kept. Zero uses 48 hours and 90 days.
 	MetricsRawRetention    time.Duration
 	MetricsHourlyRetention time.Duration
-	Logger                 *slog.Logger
+	// KeptLoginTTL is how long a login kept with keepLogin is used before
+	// it is deleted. Zero uses store.DefaultKeptLoginTTL.
+	KeptLoginTTL time.Duration
+	Logger       *slog.Logger
 	// AuthMail sends confirmation and password-reset messages. Nil leaves
 	// those flows off.
 	AuthMail AuthMailer
@@ -140,6 +143,7 @@ type Service struct {
 	auditRetention  time.Duration
 	reportRetention time.Duration
 	auditHoldUntil  time.Time
+	keptLoginTTL    time.Duration
 }
 
 // New returns a Service.
@@ -167,6 +171,7 @@ func New(baseCtx context.Context, d Deps) *Service {
 		maxOrgs:         orDefault(d.MaxOrgsPerUser, maxOrgsPerUser),
 		rawRetention:    orDefault(d.MetricsRawRetention, defaultRawRetention),
 		hourlyRetention: orDefault(d.MetricsHourlyRetention, defaultHourlyRetention),
+		keptLoginTTL:    orDefault(d.KeptLoginTTL, store.DefaultKeptLoginTTL),
 		now:             func() time.Time { return time.Now().UTC() }, baseCtx: baseCtx,
 		signers: map[int64]*accountSigner{},
 	}

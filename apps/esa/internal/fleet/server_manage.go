@@ -185,14 +185,23 @@ func (s *Service) AcceptHostKey(ctx context.Context, a Actor, id int64, fp strin
 }
 
 // ReinstallHelper reinstalls or updates the helper. It uses login when given,
-// otherwise the stored login.
-func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login *remote.LoginAuth) (ServerView, error) {
+// otherwise the stored login. With keep, an owner keeps the given login for
+// later reinstalls, with a fresh expiry. Reusing the kept login does not
+// extend its expiry.
+func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login *remote.LoginAuth, keep bool) (ServerView, error) {
 	if err := a.can(RoleAdmin, ScopeAdmin); err != nil {
 		return ServerView{}, err
 	}
 	srv, err := s.loadServer(ctx, a, id)
 	if err != nil {
 		return ServerView{}, err
+	}
+	typed := login != nil && login.User != ""
+	if keep && !typed {
+		return ServerView{}, invalid("keepLogin", "enter the sudo login to keep")
+	}
+	if keep && !a.Role.AtLeast(RoleOwner) {
+		return ServerView{}, invalid("keepLogin", "only account owners can store a login")
 	}
 	if srv.HostKey == "" {
 		return ServerView{}, &ConflictError{Message: srv.Name + " has no accepted host key yet"}
@@ -201,7 +210,7 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 		return ServerView{}, err
 	}
 	var l remote.LoginAuth
-	if login != nil && login.User != "" {
+	if typed {
 		l = *login
 	} else {
 		// The owner chose to keep this login for this server. An admin who
@@ -237,11 +246,23 @@ func (s *Service) ReinstallHelper(ctx context.Context, a Actor, id int64, login 
 		}
 		return ServerView{}, &UnavailableError{Message: "install failed: " + installErrorText(err)}
 	}
-	if err := s.db.WithContext(ctx).Model(&store.Server{}).Where("id = ?", srv.ID).
-		Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "updated_at": s.now()}).Error; err != nil {
+	if err := s.store.InTx(ctx, func(q *store.Queries) error {
+		if err := q.Raw().WithContext(ctx).Model(&store.Server{}).Where("id = ?", srv.ID).
+			Updates(map[string]any{"enrollment": "ready", "arch": res.Arch, "updated_at": s.now()}).Error; err != nil {
+			return err
+		}
+		var detail map[string]any
+		if keep {
+			if err := s.storeLogin(ctx, q, srv.ID, l); err != nil {
+				return err
+			}
+			detail = map[string]any{"kept_login": true}
+		}
+		s.audit(ctx, q, a, "server.reinstall_helper", srv.Name, detail)
+		return nil
+	}); err != nil {
 		return ServerView{}, err
 	}
-	s.audit(ctx, nil, a, "server.reinstall_helper", srv.Name, nil)
 	s.pool.Forget(srv.ID)
 	s.clearBackoff(srv.ID)
 	if err := s.verifyHelper(ctx, srv.ID); err != nil {

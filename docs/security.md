@@ -14,6 +14,18 @@ This document describes how easy-sys-admin protects the control plane, the peopl
 | A sudo login kept with `keepLogin`                                                 | `server_credentials` | `server_login:<id>` |
 | Notification channel configuration (URLs, tokens, webhook secrets, SMTP passwords) | `notify_channels`    | `channel:<id>`      |
 
+### Kept sudo logins
+
+A kept login is the one sealed secret that is root on a managed server. Anyone who has both a copy of the database and `ESA_MASTER_KEY` can open it and log in as root on that server. The account key, by contrast, can only run `esa-helper`. To limit how long that exposure lasts:
+
+- A kept login expires `ESA_KEPT_LOGIN_TTL` after it was kept (default `24h`, from `5m` to `720h`). The expiry is `expires_at` on the `server_credentials` row. Keeping a login again, when adding the server or reinstalling the helper, replaces it and starts a new expiry. Using the kept login for a reinstall does not extend it.
+- An expired login is never used, even before it is deleted. A background job deletes expired rows every minute and writes a `server.kept_login_expire` audit entry, from `system`, for each one.
+- An admin of the owning organization can delete a kept login at any time (`DELETE /api/v1/servers/{serverId}/kept-login`, audited as `server.kept_login_delete`). A share never reaches it.
+- The server's `hasStoredLogin` and `keptLoginExpiresAt` fields are shown only to admins of the owning organization. The login itself is never returned.
+- On upgrade, logins kept before expiry existed get one TTL from the first start of the new version.
+
+Deleting a kept login in esa does not change the login on the server. If a database copy and the master key may have leaked together, change that password or remove that key on the server too.
+
 A sealed value looks like `v1:<key id>:<base64 of nonce and ciphertext>`. The key id is the first 8 hex digits of the SHA-256 of the key.
 
 `ESA_MASTER_KEY` must be 32 random bytes, base64-encoded (`openssl rand -base64 32`). The control plane does not start without it. It lives only in the control plane's environment, never in the database.
