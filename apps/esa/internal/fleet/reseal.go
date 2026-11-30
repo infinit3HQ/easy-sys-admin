@@ -50,7 +50,19 @@ func (s *Service) Reseal(ctx context.Context, dry bool) (ResealReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	rep.Classes = []ResealClass{keys, logins, channels, tasks}
+	totps, err := s.resealTOTP(ctx, dry)
+	if err != nil {
+		return rep, err
+	}
+	loginKeys, err := s.resealLoginKeys(ctx, dry)
+	if err != nil {
+		return rep, err
+	}
+	sinks, err := s.resealAuditSinks(ctx, dry)
+	if err != nil {
+		return rep, err
+	}
+	rep.Classes = []ResealClass{keys, logins, channels, tasks, totps, loginKeys, sinks}
 	for _, c := range rep.Classes {
 		if c.Failed > 0 || c.Left > 0 {
 			rep.Ready = false
@@ -69,6 +81,29 @@ func (s *Service) resealAccountKeys(ctx context.Context, dry bool) (ResealClass,
 		s.resealOne(&out, dry, row.PrivateKeyEnc, keyContext(row.AccountID), func(next, prev string) error {
 			res := s.db.WithContext(ctx).Model(&store.AccountKey{}).
 				Where("account_id = ? AND private_key_enc = ?", row.AccountID, prev).
+				Update("private_key_enc", next)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errResealRaced
+			}
+			return nil
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) resealLoginKeys(ctx context.Context, dry bool) (ResealClass, error) {
+	var rows []store.AccountLoginKey
+	if err := s.db.WithContext(ctx).Find(&rows).Error; err != nil {
+		return ResealClass{}, err
+	}
+	out := ResealClass{Name: "rotated SSH keys", Total: len(rows)}
+	for _, row := range rows {
+		s.resealOne(&out, dry, row.PrivateKeyEnc, loginKeyContext(row.AccountID, row.Fingerprint), func(next, prev string) error {
+			res := s.db.WithContext(ctx).Model(&store.AccountLoginKey{}).
+				Where("id = ? AND private_key_enc = ?", row.ID, prev).
 				Update("private_key_enc", next)
 			if res.Error != nil {
 				return res.Error
@@ -114,6 +149,52 @@ func (s *Service) resealChannels(ctx context.Context, dry bool) (ResealClass, er
 	for _, row := range rows {
 		s.resealOne(&out, dry, row.ConfigEnc, channelContext(row.ID), func(next, prev string) error {
 			res := s.db.WithContext(ctx).Model(&store.NotifyChannel{}).
+				Where("id = ? AND config_enc = ?", row.ID, prev).
+				Update("config_enc", next)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errResealRaced
+			}
+			return nil
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) resealTOTP(ctx context.Context, dry bool) (ResealClass, error) {
+	var rows []store.UserTOTP
+	if err := s.db.WithContext(ctx).Find(&rows).Error; err != nil {
+		return ResealClass{}, err
+	}
+	out := ResealClass{Name: "two-factor secrets", Total: len(rows)}
+	for _, row := range rows {
+		s.resealOne(&out, dry, row.SecretEnc, totpContext(row.UserID), func(next, prev string) error {
+			res := s.db.WithContext(ctx).Model(&store.UserTOTP{}).
+				Where("user_id = ? AND secret_enc = ?", row.UserID, prev).
+				Update("secret_enc", next)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errResealRaced
+			}
+			return nil
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) resealAuditSinks(ctx context.Context, dry bool) (ResealClass, error) {
+	var rows []store.AuditSink
+	if err := s.db.WithContext(ctx).Find(&rows).Error; err != nil {
+		return ResealClass{}, err
+	}
+	out := ResealClass{Name: "audit export destinations", Total: len(rows)}
+	for _, row := range rows {
+		s.resealOne(&out, dry, row.ConfigEnc, auditSinkContext(row.ID), func(next, prev string) error {
+			res := s.db.WithContext(ctx).Model(&store.AuditSink{}).
 				Where("id = ? AND config_enc = ?", row.ID, prev).
 				Update("config_enc", next)
 			if res.Error != nil {

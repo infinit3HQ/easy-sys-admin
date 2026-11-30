@@ -82,7 +82,7 @@ func plansCmd() *cobra.Command {
 	var mode string
 	var packages []string
 	propose := &cobra.Command{
-		Use:   "propose <measure|clean|update>",
+		Use:   "propose <measure|clean|update|reboot>",
 		Short: "Store a plan for a person to approve in the web app. It does not change a server.",
 		Example: "  esa plans propose update --group production\n" +
 			"  esa plans propose clean --server media-01",
@@ -90,9 +90,9 @@ func plansCmd() *cobra.Command {
 		RunE: func(c *cobra.Command, args []string) error {
 			kind := apiclient.PlanBodyKind(args[0])
 			switch kind {
-			case apiclient.PlanBodyKindMeasure, apiclient.PlanBodyKindClean, apiclient.PlanBodyKindUpdate:
+			case apiclient.PlanBodyKindMeasure, apiclient.PlanBodyKindClean, apiclient.PlanBodyKindUpdate, apiclient.PlanBodyKindReboot:
 			default:
-				return errors.New("kind must be measure, clean, or update")
+				return errors.New("kind must be measure, clean, update, or reboot")
 			}
 			if (group == "") == (len(servers) == 0) {
 				return errors.New("give exactly one of --group or --server")

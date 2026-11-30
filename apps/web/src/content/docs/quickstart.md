@@ -11,7 +11,7 @@ You need a Linux server you administer, with SSH and `sudo`. The enroll command 
 
 Open [easysysadmin.app](https://easysysadmin.app) and sign in with Google, or with an email and a password.
 
-A password account cannot sign in until you open the confirmation link, when the install is sending mail. Google sign-in does not need that link. The same verified email joins the account that already uses it.
+When the install is sending mail, sign-up does not ask for a password. Open the confirmation link and choose it there, then sign in. Google sign-in does not need that link. The same verified email joins the account that already uses it.
 
 You land in a personal space. That space is private. It is created the first time you sign in.
 
@@ -53,7 +53,7 @@ Use this when the server cannot reach the control plane, or when you would rathe
    If the server has no ed25519 host key, compare the ECDSA key instead.
 
 3. Enter a user that is root, or a user that can use `sudo`, and a password or a PEM private key. The install uses that login and then discards it.
-4. Keep the login only if you want later helper reinstalls to reuse it. Only an owner can turn that on. The login is encrypted with the install's master key.
+4. Keep the login only if you want later helper reinstalls to reuse it. Only an owner can turn that on. The login is encrypted with the install's master key, so anyone with both the database and that key can act as root on the server. esa deletes a kept login after `ESA_KEPT_LOGIN_TTL`, 24 hours by default.
 
 The whole install has 5 minutes. After either path, the control plane runs the helper once to confirm the key and the sudo rule, then polls the server.
 

@@ -46,6 +46,10 @@ type OrgView struct {
 	// Display names of the built-in teams (the admin and viewer roles).
 	AdminTeamName  string
 	ViewerTeamName string
+	// RequireTwoFactor stops members without two-factor sign-in from acting here.
+	RequireTwoFactor bool
+	// MCPWrites is whether MCP may make changes in this account.
+	MCPWrites bool
 }
 
 // OrgUpdate changes an organization. Nil fields stay as they are.
@@ -64,6 +68,8 @@ type MemberView struct {
 	JoinedAt time.Time
 	You      bool
 	TeamIDs  []int64 // extra teams (orgteams.go) the member is in
+	// TwoFactor is true when the member has two-factor sign-in on.
+	TwoFactor bool
 }
 
 // InviteView is a pending invite without its token.
@@ -316,6 +322,11 @@ func (s *Service) DeleteOrganization(ctx context.Context, a Actor, confirm strin
 func (s *Service) forgetAccount(accountID int64, serverIDs []int64) {
 	s.signerMu.Lock()
 	delete(s.signers, accountID)
+	for id, k := range s.loginSigners {
+		if k.accountID == accountID {
+			delete(s.loginSigners, id)
+		}
+	}
 	s.signerMu.Unlock()
 	for _, id := range serverIDs {
 		if s.pool != nil {
@@ -602,7 +613,7 @@ func (s *Service) CreateInvite(ctx context.Context, a Actor, role Role, email st
 	if err != nil {
 		return InviteView{}, "", err
 	}
-	return out, s.publicURL.JoinPath("/invite", token).String(), nil
+	return out, s.linkURL("/invite", token), nil
 }
 
 // RevokeInvite deletes a pending invite of the current organization. Owners and admins.
@@ -863,7 +874,8 @@ func orgView(ctx context.Context, db *gorm.DB, m store.Membership) (OrgView, err
 	}
 	return OrgView{ID: m.Account.ID, Name: m.Account.Name, Personal: m.Account.Personal(), Role: Role(m.Role),
 		MemberCount: int(n), CreatedAt: m.Account.CreatedAt,
-		AdminTeamName: m.Account.AdminTeamName, ViewerTeamName: m.Account.ViewerTeamName}, nil
+		AdminTeamName: m.Account.AdminTeamName, ViewerTeamName: m.Account.ViewerTeamName,
+		RequireTwoFactor: m.Account.RequireTwoFactor, MCPWrites: m.Account.MCPWrites}, nil
 }
 
 // listMembers returns the account's members, owners first; userID limits it to one.
@@ -901,6 +913,20 @@ func listMembers(ctx context.Context, db *gorm.DB, a Actor, userID int64) ([]Mem
 	for _, r := range rows {
 		if i, ok := at[r.UserID]; ok {
 			out[i].TeamIDs = append(out[i].TeamIDs, r.TeamID)
+		}
+	}
+	var withTOTP []int64
+	ids := make([]int64, 0, len(out))
+	for _, m := range out {
+		ids = append(ids, m.UserID)
+	}
+	if err := db.WithContext(ctx).Model(&store.UserTOTP{}).Where("user_id IN ? AND enabled_at IS NOT NULL", ids).
+		Pluck("user_id", &withTOTP).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range withTOTP {
+		if i, ok := at[id]; ok {
+			out[i].TwoFactor = true
 		}
 	}
 	return out, nil

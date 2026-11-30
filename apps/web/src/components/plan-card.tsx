@@ -81,6 +81,13 @@ export function PlanCard({
                 ) : null}
               </>
             )}
+            {b.kind === 'reboot' && (
+              <KeyValue
+                k="Reboot"
+                wrap
+                v="each server, one batch at a time, waiting for it to come back"
+              />
+            )}
             {(b.kind === 'clean' || b.kind === 'measure') && (
               <>
                 <KeyValue k="Build cache" v={b.buildCache ? 'yes' : 'no'} />
@@ -126,7 +133,16 @@ export function PlanCard({
 }
 
 function kindLabel(kind: Plan['body']['kind']) {
-  return kind === 'update' ? 'Update' : kind === 'clean' ? 'Clean' : 'Measure'
+  switch (kind) {
+    case 'update':
+      return 'Update'
+    case 'clean':
+      return 'Clean'
+    case 'reboot':
+      return 'Reboot'
+    default:
+      return 'Measure'
+  }
 }
 
 function Packages({ names, pending }: { names: string[]; pending?: number }) {

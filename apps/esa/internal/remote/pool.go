@@ -28,13 +28,34 @@ type Endpoint struct {
 	User      string
 	HostKey   ssh.PublicKey
 	Signer    ssh.Signer
+	// NextSigner is offered after Signer while the account's SSH key is
+	// being rotated, so the server is reached whichever of the two keys it
+	// has. Nil outside a rotation.
+	NextSigner ssh.Signer
 	// Capabilities are the helper's actions, as it last reported them.
 	// nil means it reported none: proto.LegacyActions apply.
 	Capabilities []string
 }
 
 func (e Endpoint) key() string {
-	return fmt.Sprintf("%d|%s|%d|%s|%s", e.ServerID, e.Host, e.Port, e.User, ssh.FingerprintSHA256(e.HostKey))
+	k := fmt.Sprintf("%d|%s|%d|%s|%s", e.ServerID, e.Host, e.Port, e.User, ssh.FingerprintSHA256(e.HostKey))
+	// A connection logged in with a key that is no longer offered first is
+	// replaced, so a retired key stops being used at once.
+	if e.Signer != nil {
+		k += "|" + ssh.FingerprintSHA256(e.Signer.PublicKey())
+	}
+	if e.NextSigner != nil {
+		k += "|" + ssh.FingerprintSHA256(e.NextSigner.PublicKey())
+	}
+	return k
+}
+
+func (e Endpoint) auth() []ssh.AuthMethod {
+	signers := []ssh.Signer{e.Signer}
+	if e.NextSigner != nil {
+		signers = append(signers, e.NextSigner)
+	}
+	return []ssh.AuthMethod{ssh.PublicKeys(signers...)}
 }
 
 // Pool keeps one SSH connection per server and opens a new session for
@@ -98,7 +119,7 @@ func (p *Pool) get(ctx context.Context, e Endpoint) (*ssh.Client, error) {
 	}
 	p.mu.Unlock()
 
-	client, err := Dial(ctx, Target{Host: e.Host, Port: e.Port, User: e.User, HostKey: e.HostKey, Auth: []ssh.AuthMethod{ssh.PublicKeys(e.Signer)}})
+	client, err := Dial(ctx, Target{Host: e.Host, Port: e.Port, User: e.User, HostKey: e.HostKey, Auth: e.auth()})
 	if err != nil {
 		return nil, err
 	}
@@ -190,6 +211,28 @@ func (p *Pool) Call(ctx context.Context, e Endpoint, out any, action string, arg
 		if ctx.Err() == nil {
 			p.Forget(e.ServerID)
 		}
+		return err
+	}
+	return decodeEnvelope(res, out)
+}
+
+// CallOnce is Call over a new connection that offers only e.Signer, closed
+// afterwards. It proves the server lets that key in, which a pooled
+// connection logged in with another key would not.
+func CallOnce(ctx context.Context, e Endpoint, out any, action string, args ...string) error {
+	if !proto.Supports(e.Capabilities, action) {
+		return &HelperError{Code: proto.CodeIncompatible, Message: "the helper on this server does not have the " + action + " action; reinstall the helper"}
+	}
+	if e.Transport != nil || e.Signer == nil {
+		return errors.New("remote: CallOnce needs an SSH endpoint and a key")
+	}
+	client, err := Dial(ctx, Target{Host: e.Host, Port: e.Port, User: e.User, HostKey: e.HostKey, Auth: []ssh.AuthMethod{ssh.PublicKeys(e.Signer)}})
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	res, err := Exec(ctx, client, helperCommand(action, args...), nil)
+	if err != nil {
 		return err
 	}
 	return decodeEnvelope(res, out)

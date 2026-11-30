@@ -31,6 +31,8 @@ esa login https://esa.example.com --token esa_...
 | --------- | ---------------------- |
 | `--token` | API token (`esa_...`). |
 
+If the token's organization requires two-factor sign-in and the token's owner has not turned it on, the control plane refuses the token there with `two_factor_required`, so `esa login` fails with that message. Turn it on in the web app under Settings, then log in again. Two-factor sign-in does not change how a token is used: the CLI never asks for a code.
+
 `esa logout` deletes the saved file. It does not revoke the token. Revoke it in Settings if it may have leaked.
 
 ### Where the login is saved
@@ -68,6 +70,8 @@ Each request runs as the token's user, in the account the token was created in. 
 | `admin`     | Servers, groups, alert rules, channels, certificates       | admin                   |
 
 `esa runs start` needs the `actions` scope and the admin or owner role. Every other client command needs only `read`. Calls made with a token show up in the activity log with source `api`, and runs started this way have trigger `api`.
+
+Create the CLI token with "For an MCP client" turned off. A token made for MCP, or used once through `/mcp`, counts as MCP on every request, so the CLI can then only read until an owner allows changes through MCP. Such a command fails with `mcp_read_only`. A token created without scopes has only `read`.
 
 Tokens expire after 1 to 365 days. The API defaults to 90 days. The Settings page offers 30, 90, and 365.
 
@@ -200,15 +204,15 @@ With the default batch size of 1 and failure limit of 1, a run works on one serv
 
 ### esa plans
 
-A group can require an approved plan. Then `esa runs start clean` and `esa runs start update` are refused on it. Propose a plan, have a person approve it on the Plans page of the web app, then run it. There is no approve command: a token cannot approve.
+A group can require an approved plan. Then `esa runs start clean`, `esa runs start update`, and `esa runs start reboot` are refused on it and on its servers. Propose a plan, have a person approve it on the Plans page of the web app, then run it. There is no approve command: a token cannot approve.
 
-| Command                                                | What it does                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `esa plans list`                                       | The 100 most recent plans with kind, target, status, and run.                                                                                                                                                                                                                                                   |
-| `esa plans show <id>`                                  | One plan: its servers, update mode, held packages, reboot setting, cleanups, and the pending packages it covers.                                                                                                                                                                                                |
-| `esa plans propose <measure\|clean\|update> --group G` | Stores a plan with the group's settings. `--server` (repeatable) instead of `--group` targets servers. `--mode security\|all` changes the update mode. `--package P` (repeatable) approves only those pending packages; the helper leaves the rest alone. Needs `actions` and not `logs:read`. Changes nothing. |
-| `esa plans cancel <id> [--reason R]`                   | Withdraws a plan that has not started. It never touches a server.                                                                                                                                                                                                                                               |
-| `esa plans execute <id>`                               | Starts an approved plan within its 30 minutes. A repeat prints the same run.                                                                                                                                                                                                                                    |
+| Command                                                        | What it does                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `esa plans list`                                               | The 100 most recent plans with kind, target, status, and run.                                                                                                                                                                                                                                                   |
+| `esa plans show <id>`                                          | One plan: its servers, update mode, held packages, reboot setting, cleanups, and the pending packages it covers.                                                                                                                                                                                                |
+| `esa plans propose <measure\|clean\|update\|reboot> --group G` | Stores a plan with the group's settings. `--server` (repeatable) instead of `--group` targets servers. `--mode security\|all` changes the update mode. `--package P` (repeatable) approves only those pending packages; the helper leaves the rest alone. Needs `actions` and not `logs:read`. Changes nothing. |
+| `esa plans cancel <id> [--reason R]`                           | Withdraws a plan that has not started. It never touches a server.                                                                                                                                                                                                                                               |
+| `esa plans execute <id>`                                       | Starts an approved plan within its 30 minutes. A repeat prints the same run.                                                                                                                                                                                                                                    |
 
 A plan covers the servers in the group when it was proposed. A server added to or removed from the group, or a change in the pending packages, cancels the approval.
 
@@ -295,7 +299,7 @@ esa reseal --dry-run
 esa reseal
 ```
 
-Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, saved server logins, and notification channel settings. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
+Stop `esa serve` first so it is not writing secrets at the same time. The command covers account SSH keys, rotated SSH keys, saved server logins, notification channel settings, agent task payloads, two-factor sign-in secrets, and audit export destinations. `--dry-run` writes nothing. See [security.md](security.md#rotating-the-master-key).
 
 ### esa healthcheck
 

@@ -26,6 +26,9 @@ var ErrNotFound = errors.New("store: not found")
 // Queries runs queries against the database or inside a transaction.
 type Queries struct {
 	db *gorm.DB
+	// audit holds entries written inside InTx. They are chained just
+	// before the commit (see flushAudit).
+	audit *[]AuditEntry
 }
 
 // Store owns the connection pool.
@@ -35,7 +38,17 @@ type Store struct {
 	sqlDB       *sql.DB
 	runLocks    *sql.DB
 	serverLocks *sql.DB
+	// keptLoginTTL is the expiry postMigrate gives kept logins that have none.
+	keptLoginTTL time.Duration
 }
+
+// DefaultKeptLoginTTL is how long a kept sudo login lasts when
+// ESA_KEPT_LOGIN_TTL is not set.
+const DefaultKeptLoginTTL = 24 * time.Hour
+
+// SetKeptLoginTTL sets the expiry Migrate gives kept logins stored before
+// logins expired. Call it before Migrate. Zero uses DefaultKeptLoginTTL.
+func (s *Store) SetKeptLoginTTL(d time.Duration) { s.keptLoginTTL = d }
 
 // Open connects to PostgreSQL. databaseURL is a libpq URL or keyword/value
 // string, for example postgres://esa@localhost:5432/esa?sslmode=disable.
@@ -113,10 +126,16 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 func (s *Store) DB() *gorm.DB { return s.db }
 
 // InTx runs fn in a transaction. The transaction commits if fn returns nil
-// and rolls back otherwise, including on panic.
+// and rolls back otherwise, including on panic. Audit entries written in fn
+// are added to their account's hash chain as the last step before the
+// commit, so they commit with the change.
 func (s *Store) InTx(ctx context.Context, fn func(q *Queries) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&Queries{db: tx})
+		q := &Queries{db: tx, audit: &[]AuditEntry{}}
+		if err := fn(q); err != nil {
+			return err
+		}
+		return appendAudit(ctx, tx, *q.audit)
 	})
 }
 

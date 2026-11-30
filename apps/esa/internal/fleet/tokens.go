@@ -26,6 +26,7 @@ type TokenView struct {
 	ID         int64
 	Name       string
 	Scopes     []Scope
+	MCP        bool
 	Prefix     string
 	LastUsedAt *time.Time
 	ExpiresAt  *time.Time
@@ -34,7 +35,7 @@ type TokenView struct {
 }
 
 func toTokenView(t store.APIToken) TokenView {
-	v := TokenView{ID: t.ID, Name: t.Name, Prefix: t.Prefix, LastUsedAt: t.LastUsedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, CreatedAt: t.CreatedAt, Scopes: []Scope{}}
+	v := TokenView{ID: t.ID, Name: t.Name, MCP: t.MCP, Prefix: t.Prefix, LastUsedAt: t.LastUsedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, CreatedAt: t.CreatedAt, Scopes: []Scope{}}
 	_ = t.Scopes.Decode(&v.Scopes)
 	return v
 }
@@ -58,8 +59,9 @@ func (s *Service) ListTokens(ctx context.Context, a Actor) ([]TokenView, error) 
 // CreateToken issues a token. The secret is returned once and never stored.
 // Scopes beyond the user's role are refused: admin needs an org admin, and
 // logs:read and actions need an org admin or a viewer in a team. A zero ttl
-// means DefaultTokenTTL; otherwise it must be one day to MaxTokenTTL.
-func (s *Service) CreateToken(ctx context.Context, a Actor, name string, scopes []Scope, ttl time.Duration) (TokenView, string, error) {
+// means DefaultTokenTTL; otherwise it must be one day to MaxTokenTTL. No
+// scopes means read only. An mcp token's requests always count as MCP.
+func (s *Service) CreateToken(ctx context.Context, a Actor, name string, scopes []Scope, ttl time.Duration, mcp bool) (TokenView, string, error) {
 	if a.TokenID != 0 || a.Source == SourceSystem {
 		return TokenView{}, "", ErrForbidden
 	}
@@ -113,13 +115,13 @@ func (s *Service) CreateToken(ctx context.Context, a Actor, name string, scopes 
 	now := s.now()
 	exp := now.Add(ttl)
 	t := store.APIToken{
-		UserID: a.UserID, AccountID: a.AccountID, Name: name, Scopes: store.MustJSON(clean),
+		UserID: a.UserID, AccountID: a.AccountID, Name: name, Scopes: store.MustJSON(clean), MCP: mcp,
 		TokenHash: hash, Prefix: secret[:len(tokenPrefix)+6], CreatedAt: now, ExpiresAt: &exp,
 	}
 	if err := s.db.WithContext(ctx).Omit(clause.Associations).Create(&t).Error; err != nil {
 		return TokenView{}, "", mapStore(err)
 	}
-	s.audit(ctx, nil, a, "token.create", name, map[string]any{"scopes": clean, "id": t.ID})
+	s.audit(ctx, nil, a, "token.create", name, map[string]any{"scopes": clean, "id": t.ID, "mcp": mcp})
 	return toTokenView(t), secret, nil
 }
 
@@ -142,6 +144,12 @@ func (s *Service) RevokeToken(ctx context.Context, a Actor, id int64) error {
 // AuthenticateToken turns a bearer token into an actor. The actor's role is
 // the user's current role, so removing someone from an account also
 // disables their tokens for it.
+//
+// source is SourceMCP when the request says it came through MCP. That label
+// comes from the client, so it can only make a token stricter: a token made
+// for MCP always gets SourceMCP, and a token used once through MCP is marked
+// as an MCP token for good. Calling /api directly with the same token then
+// cannot skip the account's MCP setting.
 func (s *Service) AuthenticateToken(ctx context.Context, secret string, source Source) (Actor, bool, error) {
 	if !strings.HasPrefix(secret, tokenPrefix) || len(secret) > 200 {
 		return Actor{}, false, nil
@@ -175,5 +183,24 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string, source S
 	if scopes == nil {
 		scopes = []Scope{}
 	}
-	return Actor{UserID: t.UserID, AccountID: t.AccountID, Role: Role(m.Role), Source: source, Scopes: scopes, TokenID: t.ID}, true, nil
+	// A token of a member without two-factor sign-in is refused in an
+	// organization that requires it. The API answers two_factor_required.
+	missing, err := s.TwoFactorMissing(ctx, t.UserID, m.Account)
+	if err != nil {
+		return Actor{}, false, err
+	}
+	a := Actor{UserID: t.UserID, AccountID: t.AccountID, Role: Role(m.Role), Source: source, Scopes: scopes, TokenID: t.ID,
+		TwoFactorMissing: missing, MCPWrites: m.Account.MCPWrites}
+	if t.MCP {
+		a.Source = SourceMCP
+	} else if source == SourceMCP {
+		res := s.db.WithContext(ctx).Model(&store.APIToken{}).Where("id = ? AND NOT mcp", t.ID).Update("mcp", true)
+		if res.Error != nil {
+			return Actor{}, false, res.Error
+		}
+		if res.RowsAffected > 0 {
+			s.audit(ctx, nil, a, "token.mark_mcp", t.Name, map[string]any{"id": t.ID})
+		}
+	}
+	return a, true, nil
 }

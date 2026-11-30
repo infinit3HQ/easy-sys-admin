@@ -148,7 +148,7 @@ func TestTeamGrantsGroupAdmin(t *testing.T) {
 	wantErr(t, "DeleteServer", s.DeleteServer(ctx, f.vic, f.gSrv.ID, false), ErrForbidden)
 	_, err = s.AcceptHostKey(ctx, f.vic, f.gSrv.ID, "SHA256:x")
 	wantErr(t, "AcceptHostKey", err, ErrForbidden)
-	_, err = s.ReinstallHelper(ctx, f.vic, f.gSrv.ID, nil)
+	_, err = s.ReinstallHelper(ctx, f.vic, f.gSrv.ID, nil, false)
 	wantErr(t, "ReinstallHelper", err, ErrForbidden)
 	_, err = s.NewEnrollToken(ctx, f.vic, f.gSrv.ID)
 	wantErr(t, "NewEnrollToken", err, ErrForbidden)
@@ -302,7 +302,7 @@ func TestCreateTokenScopesByRole(t *testing.T) {
 	s, ctx := f.s, context.Background()
 	admin := shareMember(t, s, f.org, signIn(t, s, "ada"), RoleAdmin)
 	try := func(a Actor, sc Scope) error {
-		_, _, err := s.CreateToken(ctx, a, "t", []Scope{sc}, 0)
+		_, _, err := s.CreateToken(ctx, a, "t", []Scope{sc}, 0, false)
 		return err
 	}
 	for _, sc := range AllScopes {
@@ -323,7 +323,7 @@ func TestCreateTokenScopesByRole(t *testing.T) {
 		}
 	}
 	wantInvalid(t, "viewer in a team admin", try(f.vic, ScopeAdmin))
-	if _, _, err := s.CreateToken(ctx, f.vic, "t", []Scope{ScopeLogs, ScopeActions}, 0); err != nil {
+	if _, _, err := s.CreateToken(ctx, f.vic, "t", []Scope{ScopeLogs, ScopeActions}, 0, false); err != nil {
 		t.Errorf("viewer in a team logs and actions: %v", err)
 	}
 }

@@ -18,6 +18,11 @@ Paths marked Public do not need a session or a token. The outbound agent sends X
 | GET | `/auth/config` | Public | How users sign in to this install |
 | GET | `/me` | Session or token | The signed-in user and their current account |
 | PUT | `/me/account` | Session or token | Change the account this browser session works in |
+| GET | `/me/two-factor` | Session or token | Your two-factor sign-in status |
+| POST | `/me/two-factor/setup` | Session or token | Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/confirm` | Session or token | Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/disable` | Session or token | Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only. |
+| POST | `/me/two-factor/recovery-codes` | Session or token | Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only. |
 
 ## fleet
 
@@ -53,6 +58,7 @@ Paths marked Public do not need a session or a token. The outbound agent sends X
 | POST | `/servers/{serverId}/enrollment` | Session or token | Issue a new enroll command for a pending server |
 | POST | `/servers/{serverId}/host-key` | Session or token | Accept the new host key a server presented |
 | POST | `/servers/{serverId}/helper` | Session or token | Reinstall or update esa-helper with a sudo login (or the stored one) |
+| DELETE | `/servers/{serverId}/kept-login` | Session or token | Delete the sudo login kept for a server |
 | GET | `/servers/{serverId}/metrics` | Session or token | Chart points for CPU, memory, disk, and load |
 | POST | `/agent-servers` | Session or token | Register an outbound server. Requires a recently signed-in space admin. The credential is shown once. |
 | POST | `/servers/{serverId}/agent-credential` | Session or token | Rotate an outbound server credential and cancel pending commands. Requires a recently signed-in space admin. |
@@ -149,7 +155,15 @@ Live data read from a server through esa-helper.
 | POST | `/tokens` | Session or token | Create an API token for the CLI or an MCP client. The secret is shown once. |
 | DELETE | `/tokens/{tokenId}` | Session or token | Revoke a token |
 | GET | `/activity` | Session or token | Audit log of the account, newest first (admins) |
+| GET | `/activity/verify` | Session or token | Check the account's audit hash chain (owners) |
+| GET | `/audit-sinks` | Session or token | Audit export destinations of the account (owners) |
+| POST | `/audit-sinks` | Session or token | Add an audit export destination (owners) |
+| PATCH | `/audit-sinks/{sinkId}` | Session or token | Rename, turn on or off, or replace the signing secret of a destination (owners) |
+| DELETE | `/audit-sinks/{sinkId}` | Session or token | Delete an audit export destination (owners) |
 | GET | `/settings/ssh-key` | Session or token | The public key the control plane logs in to servers with |
+| GET | `/settings/ssh-key/rotation` | Session or token | The SSH key rotation and the servers it covers (owners) |
+| POST | `/settings/ssh-key/rotation` | Session or token | Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in) |
+| POST | `/settings/ssh-key/rotation/finish` | Session or token | Retire the old SSH key (owners, recent browser sign-in) |
 
 ## organizations
 
@@ -161,6 +175,8 @@ Every user has one personal space, private to them. An organization is a space w
 | GET | `/org` | Session or token | The current account |
 | PATCH | `/org` | Session or token | Rename the current account or its two built-in teams (owners and admins) |
 | DELETE | `/org` | Session or token | Delete the current organization with its servers, groups and history (owners only; not the personal space) |
+| PUT | `/org/two-factor` | Session or token | Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first. |
+| PUT | `/org/mcp-writes` | Session or token | Allow or refuse changes through MCP in the current account (owners in the browser only) |
 | GET | `/org/members` | Session or token | Members of the current account |
 | PATCH | `/org/members/{userId}` | Session or token | Change a member's role. Owners and admins move people between admin and viewer; only owners grant or take away owner. An organization always keeps at least one owner. |
 | DELETE | `/org/members/{userId}` | Session or token | Remove a member (owners and admins; only owners remove owners), or leave the organization (your own user id). The last owner cannot leave. |
@@ -173,8 +189,10 @@ Every user has one personal space, private to them. An organization is a space w
 | GET | `/org/invites` | Session or token | Pending invites of the current organization (owners and admins) |
 | POST | `/org/invites` | Session or token | Create a one-time invite link (owners and admins; only owners invite owners). The link is shown once. |
 | DELETE | `/org/invites/{inviteId}` | Session or token | Revoke a pending invite |
-| GET | `/invites/{token}` | Session or token | What an invite link offers, for the signed-in user |
-| POST | `/invites/{token}/accept` | Session or token | Join the organization and switch this session to it (browser sessions only) |
+| POST | `/invites/preview` | Session or token | What an invite link offers, for the signed-in user. The token travels in the body, not the path. |
+| POST | `/invites/accept` | Session or token | Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path. |
+| GET | `/invites/{token}` | Session or token | What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path. |
+| POST | `/invites/{token}/accept` | Session or token | Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path. |
 
 ## sharing
 
@@ -188,8 +206,10 @@ An organization can share a group, and the servers in it, with another organizat
 | DELETE | `/share-links/{linkId}` | Session or token | Revoke a pending share link |
 | PATCH | `/group-shares/{shareId}` | Session or token | Change a share's access (admins of the owning team) |
 | DELETE | `/group-shares/{shareId}` | Session or token | Stop sharing (admins of the owning team), or remove a group shared with you (admins of the receiving team) |
-| GET | `/shares/{token}` | Session or token | What a share link offers, and which of the caller's teams can accept it |
-| POST | `/shares/{token}/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only) |
+| POST | `/shares/preview` | Session or token | What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path. |
+| POST | `/shares/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path. |
+| GET | `/shares/{token}` | Session or token | What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path. |
+| POST | `/shares/{token}/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path. |
 
 ## agent
 

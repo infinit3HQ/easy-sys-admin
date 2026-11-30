@@ -55,6 +55,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your two-factor sign-in status */
+        get: operations["getTwoFactor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only. */
+        post: operations["startTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only. */
+        post: operations["confirmTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only. */
+        post: operations["disableTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only. */
+        post: operations["regenerateRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs": {
         parameters: {
             query?: never;
@@ -89,6 +174,43 @@ export interface paths {
         head?: never;
         /** Rename the current account or its two built-in teams (owners and admins) */
         patch: operations["updateOrganization"];
+        trace?: never;
+    };
+    "/org/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first. */
+        put: operations["setOrganizationTwoFactor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/mcp-writes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or refuse changes through MCP in the current account (owners in the browser only)
+         * @description Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+         */
+        put: operations["setMcpWrites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/org/members": {
@@ -224,6 +346,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invites/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What an invite link offers, for the signed-in user. The token travels in the body, not the path. */
+        post: operations["previewInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path. */
+        post: operations["acceptInviteToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invites/{token}": {
         parameters: {
             query?: never;
@@ -234,7 +390,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** What an invite link offers, for the signed-in user */
+        /**
+         * What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
+         * @deprecated
+         */
         get: operations["getInvite"];
         put?: never;
         post?: never;
@@ -256,7 +415,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join the organization and switch this session to it (browser sessions only) */
+        /**
+         * Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
+         * @deprecated
+         */
         post: operations["acceptInvite"];
         delete?: never;
         options?: never;
@@ -408,6 +570,28 @@ export interface paths {
         /** Reinstall or update esa-helper with a sudo login (or the stored one) */
         post: operations["reinstallHelper"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/servers/{serverId}/kept-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete the sudo login kept for a server
+         * @description Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+         */
+        delete: operations["deleteKeptLogin"];
         options?: never;
         head?: never;
         patch?: never;
@@ -963,6 +1147,40 @@ export interface paths {
         patch: operations["updateGroupShare"];
         trace?: never;
     };
+    "/shares/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path. */
+        post: operations["previewShareLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path. */
+        post: operations["acceptShareLinkToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/{token}": {
         parameters: {
             query?: never;
@@ -973,7 +1191,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** What a share link offers, and which of the caller's teams can accept it */
+        /**
+         * What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
+         * @deprecated
+         */
         get: operations["getShareLink"];
         put?: never;
         post?: never;
@@ -995,7 +1216,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only) */
+        /**
+         * Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
+         * @deprecated
+         */
         post: operations["acceptShareLink"];
         delete?: never;
         options?: never;
@@ -1799,6 +2023,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check the account's audit hash chain (owners)
+         * @description Walks the chained audit rows of the account from the oldest row still
+         *     kept to the newest, and recomputes each hash. Stops at the first row
+         *     that does not match. This finds rows edited or deleted from the
+         *     middle or the newest end of the log. Someone with write access to the
+         *     database can still rewrite the whole chain; an audit export keeps an
+         *     outside copy to compare against.
+         */
+        get: operations["verifyActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit-sinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit export destinations of the account (owners) */
+        get: operations["listAuditSinks"];
+        put?: never;
+        /** Add an audit export destination (owners) */
+        post: operations["createAuditSink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit-sinks/{sinkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an audit export destination (owners) */
+        delete: operations["deleteAuditSink"];
+        options?: never;
+        head?: never;
+        /** Rename, turn on or off, or replace the signing secret of a destination (owners) */
+        patch: operations["updateAuditSink"];
+        trace?: never;
+    };
     "/settings/ssh-key": {
         parameters: {
             query?: never;
@@ -1810,6 +2097,41 @@ export interface paths {
         get: operations["getSSHKey"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/ssh-key/rotation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The SSH key rotation and the servers it covers (owners) */
+        get: operations["getKeyRotation"];
+        put?: never;
+        /** Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in) */
+        post: operations["startKeyRotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/ssh-key/rotation/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire the old SSH key (owners, recent browser sign-in) */
+        post: operations["finishKeyRotation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1876,8 +2198,14 @@ export interface components {
             maxServers: number;
             /** @description Organizations one person can own, not counting their personal space. */
             maxOrganizations: number;
+            /** @description How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL). */
+            keptLoginTtlSeconds: number;
         };
         Me: {
+            /** @description The user has two-factor sign-in on. */
+            twoFactorEnabled: boolean;
+            /** @description The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required. */
+            twoFactorRequired: boolean;
             user: components["schemas"]["User"];
             account: components["schemas"]["AccountMembership"];
             accounts: components["schemas"]["AccountMembership"][];
@@ -1886,6 +2214,33 @@ export interface components {
             limits: components["schemas"]["AccountLimits"];
             /** @description The token's scopes; absent for browser sessions. */
             scopes?: components["schemas"]["Scope"][];
+            /** @description True when the current account allows changes through MCP. On a shared server the owning organization must allow them too. */
+            mcpWrites: boolean;
+        };
+        TwoFactorStatus: {
+            enabled: boolean;
+            /** Format: date-time */
+            enabledAt?: string | null;
+            /** @description A secret was made and not confirmed yet. Sign-in does not ask for a code. */
+            pending: boolean;
+            recoveryCodesLeft: number;
+        };
+        TwoFactorSetup: {
+            /** @description The secret in base32, for typing into an authenticator app. */
+            secret: string;
+            /** @description otpauth:// link with the secret, for a QR code. */
+            uri: string;
+        };
+        TwoFactorCode: {
+            /** @description A 6-digit code from the authenticator app, or a recovery code where the operation accepts one. */
+            code: string;
+        };
+        RecoveryCodes: {
+            /** @description Single-use codes. Each one stands in for an authenticator app code once. */
+            codes: string[];
+        };
+        OrganizationTwoFactorRequest: {
+            required: boolean;
         };
         SwitchAccountRequest: {
             /** Format: int64 */
@@ -1904,6 +2259,8 @@ export interface components {
             viewerTeamName?: string;
         };
         Organization: {
+            /** @description Members without two-factor sign-in cannot act in this organization. */
+            requireTwoFactor: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -1915,8 +2272,13 @@ export interface components {
             adminTeamName: string;
             /** @description Display name of the built-in team holding everyone with the viewer role. */
             viewerTeamName: string;
+            /** @description Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work. */
+            mcpWrites: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        SetMcpWritesRequest: {
+            allow: boolean;
         };
         TeamInput: {
             name: string;
@@ -1950,6 +2312,8 @@ export interface components {
             items: components["schemas"]["Team"][];
         };
         Member: {
+            /** @description The member has two-factor sign-in on. */
+            twoFactor: boolean;
             /** @description Teams (from listTeams) the member is in. */
             teamIds: number[];
             /** Format: int64 */
@@ -1990,7 +2354,7 @@ export interface components {
         };
         CreatedInvite: {
             invite: components["schemas"]["Invite"];
-            /** @description The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once. */
+            /** @description The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once. */
             url: string;
         };
         InvitePreview: {
@@ -2056,7 +2420,7 @@ export interface components {
         };
         CreatedShareLink: {
             link: components["schemas"]["ShareLink"];
-            /** @description The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once. */
+            /** @description The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once. */
             url: string;
         };
         SharePreview: {
@@ -2072,6 +2436,16 @@ export interface components {
         AcceptShareRequest: {
             /** Format: int64 */
             teamId: number;
+        };
+        AcceptShareTokenRequest: {
+            /** @description The secret part of the share link, after the # in the URL. */
+            token: string;
+            /** Format: int64 */
+            teamId: number;
+        };
+        LinkTokenRequest: {
+            /** @description The secret part of an invite or share link, after the # in the URL. */
+            token: string;
         };
         ActionResult: {
             ok: boolean;
@@ -2414,7 +2788,13 @@ export interface components {
             hostsControlPlane: boolean;
             /** @description Container name prefixes that need typed confirmation. Empty means the defaults (traefik, authentik, portainer, crowdsec). */
             protectedContainers: string[];
+            /** @description A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares. */
             hasStoredLogin: boolean;
+            /**
+             * Format: date-time
+             * @description When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+             */
+            keptLoginExpiresAt?: string | null;
             /** @description A short note kept in the control plane. It is not sent to the server. */
             note: string;
             /** Format: date-time */
@@ -2463,7 +2843,7 @@ export interface components {
             /** @example ssh-ed25519 */
             keyType: string;
         };
-        /** @description A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. */
+        /** @description A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL. */
         Login: {
             username: string;
             /**
@@ -2490,7 +2870,7 @@ export interface components {
             hostKey: string;
             login: components["schemas"]["Login"];
             /**
-             * @description Store the login encrypted for later helper updates (owners only).
+             * @description Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
              * @default false
              */
             keepLogin: boolean;
@@ -2534,6 +2914,11 @@ export interface components {
         };
         ReinstallRequest: {
             login?: components["schemas"]["Login"];
+            /**
+             * @description Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+             * @default false
+             */
+            keepLogin: boolean;
         };
         MetricPoint: {
             /** Format: date-time */
@@ -2914,7 +3299,7 @@ export interface components {
             maxFailures: number;
             /** @description Require two distinct current admins to approve a plan. Requires planRequired. Only a person can weaken this rule. */
             twoApprovers: boolean;
-            /** @description An interactive update or cleanup must be an approved plan. A schedule still runs. */
+            /** @description Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off. */
             planRequired: boolean;
         };
         HealthCheck: {
@@ -3158,7 +3543,7 @@ export interface components {
         };
         PlanBody: {
             /** @enum {string} */
-            kind: "measure" | "clean" | "update";
+            kind: "measure" | "clean" | "update" | "reboot";
             /** Format: int64 */
             groupId?: number | null;
             serverIds?: number[];
@@ -3454,6 +3839,8 @@ export interface components {
             id: number;
             name: string;
             scopes: components["schemas"]["Scope"][];
+            /** @description Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared. */
+            mcp: boolean;
             /** @description The first characters of the secret, to recognise it. */
             prefix: string;
             /** Format: date-time */
@@ -3470,7 +3857,10 @@ export interface components {
         };
         CreateTokenRequest: {
             name: string;
+            /** @description Absent or empty means read only. read is always added. */
             scopes?: components["schemas"]["Scope"][];
+            /** @description Make the token for an MCP client. Absent means false. */
+            mcp?: boolean;
             /** @description Days until the token expires. Absent means 90. */
             expiresInDays?: number;
         };
@@ -3510,9 +3900,140 @@ export interface components {
              */
             holdUntil?: string | null;
         };
+        ActivityVerification: {
+            /** @description True when every chained row matched and the newest row is the chain head. */
+            ok: boolean;
+            /** @description Chained rows that matched before the check stopped. */
+            checked: number;
+            /**
+             * Format: int64
+             * @description Rows written before the chain started. They have no hash and are not checked.
+             */
+            legacy: number;
+            /**
+             * Format: int64
+             * @description Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+             */
+            unchained: number;
+            /**
+             * Format: date-time
+             * @description Time of the oldest chained row still kept.
+             */
+            chainStart?: string | null;
+            /** @description The first row that does not match. Empty when ok is true. */
+            mismatch?: components["schemas"]["ActivityMismatch"] | null;
+        };
+        ActivityMismatch: {
+            /**
+             * Format: int64
+             * @description The audit row. For reason head, the newest row the chain head names.
+             */
+            id: number;
+            action?: string;
+            /** Format: date-time */
+            createdAt?: string | null;
+            /**
+             * @description hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+             * @enum {string}
+             */
+            reason: "hash" | "link" | "head";
+        };
+        /**
+         * @description webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+         * @enum {string}
+         */
+        AuditSinkKind: "webhook" | "syslog";
+        AuditSink: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["AuditSinkKind"];
+            enabled: boolean;
+            /** @description A safe description: the webhook host, or the syslog host and port. */
+            target: string;
+            /**
+             * Format: int64
+             * @description The newest audit row id delivered. Delivery resumes after it.
+             */
+            deliveredId: number;
+            /**
+             * Format: int64
+             * @description Audit rows of the account not delivered yet.
+             */
+            pending: number;
+            /** Format: date-time */
+            lastDeliveredAt?: string | null;
+            /** @description Empty after a delivery that worked. */
+            lastError: string;
+            /** @description Failed attempts in a row. */
+            failures: number;
+            /**
+             * Format: date-time
+             * @description After a failure, the next try waits until this time.
+             */
+            nextAttemptAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditSinkList: {
+            items: components["schemas"]["AuditSink"][];
+        };
+        AuditSinkResult: {
+            sink: components["schemas"]["AuditSink"];
+            /** @description The webhook signing secret. Returned once, when created or replaced. esa stores it sealed. */
+            secret?: string;
+        };
+        CreateAuditSinkRequest: {
+            name: string;
+            kind: components["schemas"]["AuditSinkKind"];
+            /** @description webhook: the https URL to POST to. */
+            url?: string;
+            /** @description syslog: the host name or address. */
+            host?: string;
+            /** @description syslog: the TLS port. Default 6514. */
+            port?: number;
+        };
+        UpdateAuditSinkRequest: {
+            name?: string;
+            enabled?: boolean;
+            /** @description webhook: replace the signing secret. The new one is returned once. */
+            rotateSecret?: boolean;
+        };
         SSHKey: {
             publicKey: string;
             fingerprint: string;
+        };
+        KeyRotation: {
+            /** @description True while a new key waits to replace the current one. */
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description When the rotation started. Absent when none is running.
+             */
+            startedAt?: string;
+            current: components["schemas"]["SSHKey"];
+            next?: components["schemas"]["SSHKey"];
+            /** @description SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed. */
+            servers: components["schemas"]["KeyRotationServer"][];
+        };
+        KeyRotationServer: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+             * @enum {string}
+             */
+            state: "rotated" | "waiting" | "attention";
+            /** @description Why the server still has the old key. Empty otherwise. */
+            note: string;
+        };
+        KeyRotationFinish: {
+            /**
+             * @description Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+             * @default false
+             */
+            force: boolean;
         };
     };
     responses: {
@@ -3536,6 +4057,7 @@ export interface components {
         ServerId: number;
         GroupId: number;
         ChannelId: number;
+        AuditSinkId: number;
         UserId: number;
         TeamId: number;
         /** @description The secret part of an invite or share link. */
@@ -3609,6 +4131,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret and an otpauth link for a QR code. Shown once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorSetup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description Recovery codes. Shown once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description Turned off. The secret and recovery codes are deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    regenerateRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCode"];
+            };
+        };
+        responses: {
+            /** @description New recovery codes. Shown once. The old ones stop working. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
                 };
             };
             default: components["responses"]["Error"];
@@ -3692,6 +4329,56 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setOrganizationTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationTwoFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMcpWrites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMcpWritesRequest"];
             };
         };
         responses: {
@@ -3979,6 +4666,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Invite preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptInviteToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The new membership */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMembership"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -4274,6 +5011,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Server"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteKeptLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -5175,6 +5933,56 @@ export interface operations {
         };
         responses: {
             /** @description The share */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupShare"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewShareLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Share preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptShareLinkToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptShareTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The new share */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6553,6 +7361,121 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    verifyActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result of the check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVerification"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAuditSinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Destinations. Secrets are never returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuditSinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The new destination. A webhook's signing secret is in this response only. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: components["parameters"]["AuditSinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAuditSinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The destination. secret is set only when rotateSecret was true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getSSHKey: {
         parameters: {
             query?: never;
@@ -6569,6 +7492,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SSHKey"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rotation state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rotation, running in the background */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    finishKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRotationFinish"];
+            };
+        };
+        responses: {
+            /** @description Rotation state after the finish */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRotation"];
                 };
             };
             default: components["responses"]["Error"];

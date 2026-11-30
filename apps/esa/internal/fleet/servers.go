@@ -28,9 +28,13 @@ type ServerView struct {
 	Arch                string
 	HostsControlPlane   bool
 	ProtectedContainers []string
-	HasStoredLogin      bool
-	Note                string
-	CreatedAt           time.Time
+	// HasStoredLogin and KeptLoginExpiresAt describe a kept sudo login that
+	// has not expired. They are set only for admins of the owning account,
+	// who can see and change server settings. The login itself is never here.
+	HasStoredLogin     bool
+	KeptLoginExpiresAt *time.Time
+	Note               string
+	CreatedAt          time.Time
 	// Access is own for the actor's servers, or the share's access.
 	Access Access
 	// OwnerTeam names the owning account of a shared server; empty for own.
@@ -144,13 +148,15 @@ func (s *Service) serverViews(ctx context.Context, a Actor, ids []int64) ([]Serv
 	for _, st := range states {
 		byID[st.ServerID] = st
 	}
-	var stored []int64
-	if err := s.db.WithContext(ctx).Model(&store.ServerCredential{}).Where("server_id IN ?", serverIDs).Pluck("server_id", &stored).Error; err != nil {
+	// Only the id and expiry; the sealed login is not read for a view.
+	var kept []store.ServerCredential
+	if err := s.db.WithContext(ctx).Select("server_id", "expires_at").
+		Where("server_id IN ? AND expires_at > ?", serverIDs, s.now()).Find(&kept).Error; err != nil {
 		return nil, err
 	}
-	hasLogin := map[int64]bool{}
-	for _, id := range stored {
-		hasLogin[id] = true
+	keptUntil := make(map[int64]*time.Time, len(kept))
+	for _, c := range kept {
+		keptUntil[c.ServerID] = c.ExpiresAt
 	}
 
 	var owners []int64
@@ -174,8 +180,13 @@ func (s *Service) serverViews(ctx context.Context, a Actor, ids []int64) ([]Serv
 	views := make([]ServerView, 0, len(servers))
 	rc := s.roles(a)
 	for _, srv := range servers {
-		v := toView(srv, byID[srv.ID], hasLogin[srv.ID])
+		v := toView(srv, byID[srv.ID], false)
 		v.Access = AccessOwn
+		// The same people who manage server settings: admins of the
+		// owning account. Not a share, not a viewer.
+		if exp, ok := keptUntil[srv.ID]; ok && srv.AccountID == a.AccountID && a.Role.AtLeast(RoleAdmin) {
+			v.HasStoredLogin, v.KeptLoginExpiresAt = true, exp
+		}
 		if srv.AccountID != a.AccountID {
 			// visibleServers only returns these through a share of their group.
 			sh, ok := received[deref(srv.GroupID)]

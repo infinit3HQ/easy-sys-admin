@@ -36,6 +36,7 @@ catalog:
   openapi-fetch: ^0.17.0
   openapi-typescript: ^7.13.0
   prettier: ^3.8.1
+  qrcode-generator: ^2.0.4
   react-dom: ^19.2.0
   react: ^19.2.0
   tailwindcss: ^4.3.3

@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   useMutation,
   useQuery,
@@ -16,7 +16,7 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import type { Role, Schemas } from '@esa/api'
-import { api, call } from '#/lib/api'
+import { ApiError, api, call } from '#/lib/api'
 import { q } from '#/lib/queries'
 import { plural } from '#/lib/format'
 import { Ago, Until } from '#/components/time'
@@ -68,7 +68,7 @@ const TEAM_TEXT =
 
 function OrgPage() {
   const { data: org } = useSuspenseQuery(q.org())
-  return org.personal ? <PersonalSpace /> : <OrgSpace org={org} />
+  return org.personal ? <PersonalSpace org={org} /> : <OrgSpace org={org} />
 }
 
 /** The name of a role as this organization shows it. */
@@ -100,7 +100,7 @@ function Tag({ children }: { children: ReactNode }) {
 
 // ---- Personal space ------------------------------------------------------------
 
-function PersonalSpace() {
+function PersonalSpace({ org }: { org: Organization }) {
   const { data: me } = useSuspenseQuery(q.me())
   const navigate = useNavigate()
   const reset = useSessionReset()
@@ -174,6 +174,7 @@ function PersonalSpace() {
           )}
           <ErrorBanner error={switchTo.error} className="m-4" />
         </Panel>
+        <McpChanges org={org} />
       </div>
       <CreateOrganizationDialog
         open={creating}
@@ -196,7 +197,9 @@ function OrgSpace({ org }: { org: Organization }) {
         </div>
         <div className="min-w-0 space-y-6">
           <Teams org={org} />
+          <TwoFactorRule org={org} />
           {canAct && <Invites />}
+          {isOwner && <McpChanges org={org} />}
           {isOwner && <DangerZone org={org} />}
         </div>
       </div>
@@ -288,6 +291,73 @@ function OrgHeader({ org }: { org: Organization }) {
         </Button>
       )}
     </PageHeader>
+  )
+}
+
+// ---- Two-factor rule -----------------------------------------------------------
+
+function TwoFactorRule({ org }: { org: Organization }) {
+  const qc = useQueryClient()
+  const { isOwner } = useRole()
+  const { data: me } = useSuspenseQuery(q.me())
+  const set = useMutation({
+    mutationFn: (required: boolean) =>
+      call(api().PUT('/org/two-factor', { body: { required } })),
+    onSuccess: async (o) => {
+      qc.setQueryData(q.org().queryKey, o)
+      await qc.invalidateQueries({ queryKey: ['members'] })
+    },
+  })
+  if (!isOwner) {
+    return org.requireTwoFactor ? (
+      <Panel title="Two-factor sign-in">
+        <p className="text-xs text-muted-foreground">
+          This organization requires two-factor sign-in of every member.
+        </p>
+      </Panel>
+    ) : null
+  }
+  const reauth =
+    set.error instanceof ApiError && set.error.code === 'reauth_required'
+      ? set.error
+      : null
+  return (
+    <Panel title="Two-factor sign-in">
+      <Toggle
+        checked={org.requireTwoFactor}
+        disabled={
+          set.isPending || (!org.requireTwoFactor && !me.twoFactorEnabled)
+        }
+        onChange={(on) => set.mutate(on)}
+        label="Require two-factor sign-in"
+        hint={
+          !org.requireTwoFactor && !me.twoFactorEnabled ? (
+            <>
+              Turn it on for your own account first, in{' '}
+              <Link to="/app/settings" className="underline underline-offset-4">
+                Settings
+              </Link>
+              .
+            </>
+          ) : (
+            'Members without it cannot see or change anything here until they turn it on, and their API tokens stop working here. Personal spaces are not affected.'
+          )
+        }
+      />
+      {reauth ? (
+        <Notice tone="warn" className="mt-3">
+          {reauth.message}{' '}
+          <a
+            href="/login?return_to=%2Fapp%2Forg"
+            className="underline underline-offset-4"
+          >
+            Sign in again
+          </a>
+        </Notice>
+      ) : (
+        <ErrorBanner error={set.error} className="mt-3" />
+      )}
+    </Panel>
   )
 }
 
@@ -387,6 +457,16 @@ function Members({ org }: { org: Organization }) {
                     </span>
                     {m.role === 'owner' && <Badge>owner</Badge>}
                     {m.you && <Badge variant="amber">you</Badge>}
+                    {canAct && !m.twoFactor && (
+                      <Badge
+                        variant="outline"
+                        className={
+                          org.requireTwoFactor ? 'text-warn' : undefined
+                        }
+                      >
+                        no two-factor
+                      </Badge>
+                    )}
                   </div>
                   <div className="truncate font-mono text-[11px] text-muted-foreground">
                     {m.name ? `${m.email} · ` : ''}joined{' '}
@@ -1101,6 +1181,76 @@ function Invites() {
           </ul>
         </>
       )}
+    </Panel>
+  )
+}
+
+// ---- MCP changes ---------------------------------------------------------------
+
+const MCP_RISK =
+  'An AI agent connected through MCP reads text that other people can write: log lines, error messages, package and container names, and names in groups other organizations share. That text can tell the agent to start an update, restart a service, or run a plan. While this is off, esa refuses every change that comes through MCP or with a token made for MCP. Reading the fleet keeps working.'
+
+function needsReauth(e: unknown) {
+  return e instanceof ApiError && e.code === 'reauth_required'
+}
+
+/** Owner-only switch for changes through MCP. The control plane enforces it. */
+function McpChanges({ org }: { org: Organization }) {
+  const qc = useQueryClient()
+  const { isOwner } = useRole()
+  const [confirming, setConfirming] = useState(false)
+  const set = useMutation({
+    mutationFn: (allow: boolean) =>
+      call(api().PUT('/org/mcp-writes', { body: { allow } })),
+    onSuccess: (o) => {
+      setConfirming(false)
+      qc.setQueryData(q.org().queryKey, o)
+      return qc.invalidateQueries({ queryKey: q.me().queryKey })
+    },
+    // A stale session cannot change this; close the dialog and say why.
+    onError: (e) => {
+      if (needsReauth(e)) setConfirming(false)
+    },
+  })
+  if (!isOwner) return null
+  const reauth = needsReauth(set.error)
+  return (
+    <Panel title="MCP">
+      <p className="mb-3 text-xs text-muted-foreground">{MCP_RISK}</p>
+      <Toggle
+        checked={org.mcpWrites}
+        disabled={set.isPending}
+        onChange={(on) => (on ? setConfirming(true) : set.mutate(false))}
+        label="Allow MCP to make changes"
+        hint="Only owners can change this, and only after signing in within the last 15 minutes. On a server another organization shares with you, that organization must allow it too."
+      />
+      {reauth ? (
+        <Notice tone="warn" className="mt-3">
+          Sign in again, then change this setting.{' '}
+          <Link
+            className="font-semibold underline"
+            to="/login"
+            search={{ return_to: '/app/org' }}
+          >
+            Sign in again
+          </Link>
+        </Notice>
+      ) : (
+        !confirming && <ErrorBanner error={set.error} className="mt-3" />
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title="Allow MCP to make changes"
+        body={`${MCP_RISK} Turn this on only if every agent with a token for ${org.name} asks a person before it starts a run or acts on a service or container.`}
+        actionLabel="Allow changes"
+        busy={set.isPending}
+        error={set.error}
+        onConfirm={() => set.mutate(true)}
+        onClose={() => {
+          setConfirming(false)
+          set.reset()
+        }}
+      />
     </Panel>
   )
 }
