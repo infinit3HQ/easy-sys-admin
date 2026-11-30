@@ -16,6 +16,10 @@ type Me struct {
 	// MaxServers and MaxOrganizations are the caps for this install.
 	MaxServers       int
 	MaxOrganizations int
+	// TwoFactorEnabled is the user's own setting. TwoFactorRequired is set
+	// when the current account requires it and the user has not turned it on.
+	TwoFactorEnabled  bool
+	TwoFactorRequired bool
 }
 
 // Me returns the caller's user, current account, and memberships.
@@ -30,7 +34,12 @@ func (s *Service) Me(ctx context.Context, a Actor) (Me, error) {
 	}
 	for _, m := range ms {
 		if m.Account.ID == a.AccountID {
-			return Me{User: u, Current: m, Accounts: ms, MaxServers: s.maxServers, MaxOrganizations: s.maxOrgs}, nil
+			on, err := s.TwoFactorEnabled(ctx, a.UserID)
+			if err != nil {
+				return Me{}, err
+			}
+			return Me{User: u, Current: m, Accounts: ms, MaxServers: s.maxServers, MaxOrganizations: s.maxOrgs,
+				TwoFactorEnabled: on, TwoFactorRequired: m.Account.RequireTwoFactor && !m.Account.Personal() && !on}, nil
 		}
 	}
 	return Me{}, ErrForbidden

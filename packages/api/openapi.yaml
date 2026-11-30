@@ -14,7 +14,9 @@ info:
 
     Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
     Codes: `bad_request` (400), `unauthorized` (401), `forbidden` (403),
-    `not_found` (404), `conflict` (409), `unavailable` (502).
+    `not_found` (404), `conflict` (409), `unavailable` (502). An organization
+    that requires two-factor sign-in answers `two_factor_required` (403) to a
+    member who has not turned it on, and to their API tokens.
   license:
     name: AGPL-3.0-only
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -97,6 +99,83 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         default: { $ref: '#/components/responses/Error' }
 
+  /me/two-factor:
+    get:
+      operationId: getTwoFactor
+      summary: Your two-factor sign-in status
+      tags: [session]
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TwoFactorStatus' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/two-factor/setup:
+    post:
+      operationId: startTwoFactor
+      summary: Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+      tags: [session]
+      responses:
+        '201':
+          description: The secret and an otpauth link for a QR code. Shown once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TwoFactorSetup' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/two-factor/confirm:
+    post:
+      operationId: confirmTwoFactor
+      summary: Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+      tags: [session]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TwoFactorCode' }
+      responses:
+        '200':
+          description: Recovery codes. Shown once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/two-factor/disable:
+    post:
+      operationId: disableTwoFactor
+      summary: Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+      tags: [session]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TwoFactorCode' }
+      responses:
+        '204':
+          description: Turned off. The secret and recovery codes are deleted.
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/two-factor/recovery-codes:
+    post:
+      operationId: regenerateRecoveryCodes
+      summary: Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+      tags: [session]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TwoFactorCode' }
+      responses:
+        '200':
+          description: New recovery codes. Shown once. The old ones stop working.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+        default: { $ref: '#/components/responses/Error' }
+
   /orgs:
     post:
       operationId: createOrganization
@@ -156,6 +235,24 @@ paths:
       responses:
         '204':
           description: Deleted. Sessions working in it move to the caller's personal space.
+        default: { $ref: '#/components/responses/Error' }
+
+  /org/two-factor:
+    put:
+      operationId: setOrganizationTwoFactor
+      summary: Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+      tags: [organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationTwoFactorRequest' }
+      responses:
+        '200':
+          description: The organization
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Organization' }
         default: { $ref: '#/components/responses/Error' }
 
   /org/members:
@@ -2228,8 +2325,12 @@ components:
 
     Me:
       type: object
-      required: [user, account, accounts, viaToken, limits]
+      required: [user, account, accounts, viaToken, limits, twoFactorEnabled, twoFactorRequired]
       properties:
+        twoFactorEnabled: { type: boolean, description: The user has two-factor sign-in on. }
+        twoFactorRequired:
+          type: boolean
+          description: The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required.
         user: { $ref: '#/components/schemas/User' }
         account: { $ref: '#/components/schemas/AccountMembership' }
         accounts:
@@ -2241,6 +2342,43 @@ components:
           type: array
           description: The token's scopes; absent for browser sessions.
           items: { $ref: '#/components/schemas/Scope' }
+
+    TwoFactorStatus:
+      type: object
+      required: [enabled, pending, recoveryCodesLeft]
+      properties:
+        enabled: { type: boolean }
+        enabledAt: { type: string, format: date-time, nullable: true }
+        pending: { type: boolean, description: A secret was made and not confirmed yet. Sign-in does not ask for a code. }
+        recoveryCodesLeft: { type: integer }
+
+    TwoFactorSetup:
+      type: object
+      required: [secret, uri]
+      properties:
+        secret: { type: string, description: 'The secret in base32, for typing into an authenticator app.' }
+        uri: { type: string, description: 'otpauth:// link with the secret, for a QR code.' }
+
+    TwoFactorCode:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, maxLength: 64, description: 'A 6-digit code from the authenticator app, or a recovery code where the operation accepts one.' }
+
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          description: Single-use codes. Each one stands in for an authenticator app code once.
+          items: { type: string }
+
+    OrganizationTwoFactorRequest:
+      type: object
+      required: [required]
+      properties:
+        required: { type: boolean }
 
     SwitchAccountRequest:
       type: object
@@ -2264,8 +2402,9 @@ components:
 
     Organization:
       type: object
-      required: [id, name, personal, role, memberCount, adminTeamName, viewerTeamName, createdAt]
+      required: [id, name, personal, role, memberCount, adminTeamName, viewerTeamName, createdAt, requireTwoFactor]
       properties:
+        requireTwoFactor: { type: boolean, description: Members without two-factor sign-in cannot act in this organization. }
         id: { type: integer, format: int64 }
         name: { type: string }
         personal: { type: boolean }
@@ -2324,8 +2463,9 @@ components:
 
     Member:
       type: object
-      required: [userId, name, email, role, joinedAt, you, teamIds]
+      required: [userId, name, email, role, joinedAt, you, teamIds, twoFactor]
       properties:
+        twoFactor: { type: boolean, description: The member has two-factor sign-in on. }
         teamIds:
           type: array
           description: Teams (from listTeams) the member is in.

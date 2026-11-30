@@ -1869,7 +1869,13 @@ type Me struct {
 
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
-	User   User     `json:"user"`
+
+	// TwoFactorEnabled The user has two-factor sign-in on.
+	TwoFactorEnabled bool `json:"twoFactorEnabled"`
+
+	// TwoFactorRequired The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required.
+	TwoFactorRequired bool `json:"twoFactorRequired"`
+	User              User `json:"user"`
 
 	// ViaToken True when the request used an API token.
 	ViaToken bool `json:"viaToken"`
@@ -1884,8 +1890,11 @@ type Member struct {
 
 	// TeamIds Teams (from listTeams) the member is in.
 	TeamIds []int64 `json:"teamIds"`
-	UserId  int64   `json:"userId"`
-	You     bool    `json:"you"`
+
+	// TwoFactor The member has two-factor sign-in on.
+	TwoFactor bool  `json:"twoFactor"`
+	UserId    int64 `json:"userId"`
+	You       bool  `json:"you"`
 }
 
 // MemberList defines model for MemberList.
@@ -1963,7 +1972,10 @@ type Organization struct {
 	MemberCount   int       `json:"memberCount"`
 	Name          string    `json:"name"`
 	Personal      bool      `json:"personal"`
-	Role          Role      `json:"role"`
+
+	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
+	RequireTwoFactor bool `json:"requireTwoFactor"`
+	Role             Role `json:"role"`
 
 	// ViewerTeamName Display name of the built-in team holding everyone with the viewer role.
 	ViewerTeamName string `json:"viewerTeamName"`
@@ -1972,6 +1984,11 @@ type Organization struct {
 // OrganizationInput defines model for OrganizationInput.
 type OrganizationInput struct {
 	Name string `json:"name"`
+}
+
+// OrganizationTwoFactorRequest defines model for OrganizationTwoFactorRequest.
+type OrganizationTwoFactorRequest struct {
+	Required bool `json:"required"`
 }
 
 // PatchReport defines model for PatchReport.
@@ -2129,6 +2146,12 @@ type ProbeResult struct {
 
 	// KeyType Example: ssh-ed25519
 	KeyType string `json:"keyType"`
+}
+
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	// Codes Single-use codes. Each one stands in for an authenticator app code once.
+	Codes []string `json:"codes"`
 }
 
 // RecoveryReport defines model for RecoveryReport.
@@ -2504,6 +2527,31 @@ type TokenList struct {
 	Items []Token `json:"items"`
 }
 
+// TwoFactorCode defines model for TwoFactorCode.
+type TwoFactorCode struct {
+	// Code A 6-digit code from the authenticator app, or a recovery code where the operation accepts one.
+	Code string `json:"code"`
+}
+
+// TwoFactorSetup defines model for TwoFactorSetup.
+type TwoFactorSetup struct {
+	// Secret The secret in base32, for typing into an authenticator app.
+	Secret string `json:"secret"`
+
+	// Uri otpauth:// link with the secret, for a QR code.
+	Uri string `json:"uri"`
+}
+
+// TwoFactorStatus defines model for TwoFactorStatus.
+type TwoFactorStatus struct {
+	Enabled   bool       `json:"enabled"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+
+	// Pending A secret was made and not confirmed yet. Sign-in does not ask for a code.
+	Pending           bool `json:"pending"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+}
+
 // UpdateChannelRequest defines model for UpdateChannelRequest.
 type UpdateChannelRequest struct {
 	Enabled bool `json:"enabled"`
@@ -2848,6 +2896,15 @@ type CreateMaintenanceJSONRequestBody = MaintenanceRequest
 // SwitchAccountJSONRequestBody defines body for SwitchAccount for application/json ContentType.
 type SwitchAccountJSONRequestBody = SwitchAccountRequest
 
+// ConfirmTwoFactorJSONRequestBody defines body for ConfirmTwoFactor for application/json ContentType.
+type ConfirmTwoFactorJSONRequestBody = TwoFactorCode
+
+// DisableTwoFactorJSONRequestBody defines body for DisableTwoFactor for application/json ContentType.
+type DisableTwoFactorJSONRequestBody = TwoFactorCode
+
+// RegenerateRecoveryCodesJSONRequestBody defines body for RegenerateRecoveryCodes for application/json ContentType.
+type RegenerateRecoveryCodesJSONRequestBody = TwoFactorCode
+
 // UpdateOrganizationJSONRequestBody defines body for UpdateOrganization for application/json ContentType.
 type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 
@@ -2862,6 +2919,9 @@ type CreateTeamJSONRequestBody = TeamInput
 
 // UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
 type UpdateTeamJSONRequestBody = TeamInput
+
+// SetOrganizationTwoFactorJSONRequestBody defines body for SetOrganizationTwoFactor for application/json ContentType.
+type SetOrganizationTwoFactorJSONRequestBody = OrganizationTwoFactorRequest
 
 // CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
 type CreateOrganizationJSONRequestBody = OrganizationInput
@@ -3447,6 +3507,58 @@ type ClientInterface interface {
 	// Corresponds with PUT /me/account (the `SwitchAccount` operationId).
 	SwitchAccount(ctx context.Context, body SwitchAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetTwoFactor Your two-factor sign-in status
+	//
+	// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+	GetTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmTwoFactorWithBody Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactor(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisableTwoFactorWithBody Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactor(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateRecoveryCodesWithBody Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodes(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	//
+	// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+	StartTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// Offboarding Keys with this name from the files a current helper has read
 	//
 	// Corresponds with GET /offboarding (the `Offboarding` operationId).
@@ -3571,6 +3683,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 	AddTeamMember(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOrganizationTwoFactorWithBody Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactor(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateOrganizationWithBody Create an organization; the caller becomes its owner (browser sessions only)
 	//
@@ -5237,6 +5363,138 @@ func (c *Client) SwitchAccount(ctx context.Context, body SwitchAccountJSONReques
 	return c.Client.Do(req)
 }
 
+// GetTwoFactor Your two-factor sign-in status
+//
+// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+func (c *Client) GetTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTwoFactorRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmTwoFactorWithBody Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *Client) ConfirmTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *Client) ConfirmTwoFactor(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmTwoFactorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisableTwoFactorWithBody Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *Client) DisableTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisableTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *Client) DisableTwoFactor(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisableTwoFactorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateRecoveryCodesWithBody Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *Client) RegenerateRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateRecoveryCodesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *Client) RegenerateRecoveryCodes(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateRecoveryCodesRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+//
+// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+func (c *Client) StartTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartTwoFactorRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // Offboarding Keys with this name from the files a current helper has read
 //
 // Corresponds with GET /offboarding (the `Offboarding` operationId).
@@ -5562,6 +5820,40 @@ func (c *Client) RemoveTeamMember(ctx context.Context, teamId TeamId, userId Use
 // Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 func (c *Client) AddTeamMember(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAddTeamMemberRequest(c.Server, teamId, userId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOrganizationTwoFactorWithBody Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *Client) SetOrganizationTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOrganizationTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *Client) SetOrganizationTwoFactor(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOrganizationTwoFactorRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -8843,6 +9135,180 @@ func NewSwitchAccountRequestWithBody(server string, contentType string, body io.
 	return req, nil
 }
 
+// NewGetTwoFactorRequest constructs an http.Request for the GetTwoFactor method
+func NewGetTwoFactorRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConfirmTwoFactorRequest calls the generic ConfirmTwoFactor builder with application/json body
+func NewConfirmTwoFactorRequest(server string, body ConfirmTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConfirmTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewConfirmTwoFactorRequestWithBody constructs an http.Request for the ConfirmTwoFactor method, with any body, and a specified content type
+func NewConfirmTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/confirm")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDisableTwoFactorRequest calls the generic DisableTwoFactor builder with application/json body
+func NewDisableTwoFactorRequest(server string, body DisableTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDisableTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDisableTwoFactorRequestWithBody constructs an http.Request for the DisableTwoFactor method, with any body, and a specified content type
+func NewDisableTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/disable")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRegenerateRecoveryCodesRequest calls the generic RegenerateRecoveryCodes builder with application/json body
+func NewRegenerateRecoveryCodesRequest(server string, body RegenerateRecoveryCodesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRegenerateRecoveryCodesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRegenerateRecoveryCodesRequestWithBody constructs an http.Request for the RegenerateRecoveryCodes method, with any body, and a specified content type
+func NewRegenerateRecoveryCodesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/recovery-codes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewStartTwoFactorRequest constructs an http.Request for the StartTwoFactor method
+func NewStartTwoFactorRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/setup")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewOffboardingRequest constructs an http.Request for the Offboarding method
 func NewOffboardingRequest(server string, params *OffboardingParams) (*http.Request, error) {
 	var err error
@@ -9445,6 +9911,46 @@ func NewAddTeamMemberRequest(server string, teamId TeamId, userId UserId) (*http
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewSetOrganizationTwoFactorRequest calls the generic SetOrganizationTwoFactor builder with application/json body
+func NewSetOrganizationTwoFactorRequest(server string, body SetOrganizationTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetOrganizationTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetOrganizationTwoFactorRequestWithBody constructs an http.Request for the SetOrganizationTwoFactor method, with any body, and a specified content type
+func NewSetOrganizationTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/org/two-factor")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -12441,6 +12947,62 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /me/account (the `SwitchAccount` operationId).
 	SwitchAccountWithResponse(ctx context.Context, body SwitchAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*SwitchAccountResponse, error)
 
+	// GetTwoFactorWithResponse Your two-factor sign-in status
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+	GetTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTwoFactorResponse, error)
+
+	// ConfirmTwoFactorWithBodyWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error)
+
+	// ConfirmTwoFactorWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithResponse(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error)
+
+	// DisableTwoFactorWithBodyWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error)
+
+	// DisableTwoFactorWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithResponse(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error)
+
+	// RegenerateRecoveryCodesWithBodyWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error)
+
+	// RegenerateRecoveryCodesWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithResponse(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error)
+
+	// StartTwoFactorWithResponse Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+	StartTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartTwoFactorResponse, error)
+
 	// OffboardingWithResponse Keys with this name from the files a current helper has read
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12587,6 +13149,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 	AddTeamMemberWithResponse(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*AddTeamMemberResponse, error)
+
+	// SetOrganizationTwoFactorWithBodyWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error)
+
+	// SetOrganizationTwoFactorWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithResponse(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error)
 
 	// CreateOrganizationWithBodyWithResponse Create an organization; the caller becomes its owner (browser sessions only)
 	//
@@ -15591,6 +16167,239 @@ func (r SwitchAccountResponse) ContentType() string {
 	return ""
 }
 
+type GetTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TwoFactorStatus
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTwoFactorResponse) GetJSON200() *TwoFactorStatus {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ConfirmTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RecoveryCodes
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ConfirmTwoFactorResponse) GetJSON200() *RecoveryCodes {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ConfirmTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ConfirmTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConfirmTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConfirmTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConfirmTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DisableTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DisableTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisableTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisableTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisableTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisableTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RegenerateRecoveryCodesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RecoveryCodes
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RegenerateRecoveryCodesResponse) GetJSON200() *RecoveryCodes {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RegenerateRecoveryCodesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RegenerateRecoveryCodesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RegenerateRecoveryCodesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegenerateRecoveryCodesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RegenerateRecoveryCodesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TwoFactorSetup
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r StartTwoFactorResponse) GetJSON201() *TwoFactorSetup {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r StartTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type OffboardingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16318,6 +17127,54 @@ func (r AddTeamMemberResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AddTeamMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetOrganizationTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Organization
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetOrganizationTwoFactorResponse) GetJSON200() *Organization {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetOrganizationTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetOrganizationTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetOrganizationTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetOrganizationTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetOrganizationTwoFactorResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19982,6 +20839,110 @@ func (c *ClientWithResponses) SwitchAccountWithResponse(ctx context.Context, bod
 	return ParseSwitchAccountResponse(rsp)
 }
 
+// GetTwoFactorWithResponse Your two-factor sign-in status
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+func (c *ClientWithResponses) GetTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTwoFactorResponse, error) {
+	rsp, err := c.GetTwoFactor(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTwoFactorResponse(rsp)
+}
+
+// ConfirmTwoFactorWithBodyWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *ClientWithResponses) ConfirmTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error) {
+	rsp, err := c.ConfirmTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmTwoFactorResponse(rsp)
+}
+
+// ConfirmTwoFactorWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *ClientWithResponses) ConfirmTwoFactorWithResponse(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error) {
+	rsp, err := c.ConfirmTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmTwoFactorResponse(rsp)
+}
+
+// DisableTwoFactorWithBodyWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *ClientWithResponses) DisableTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error) {
+	rsp, err := c.DisableTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisableTwoFactorResponse(rsp)
+}
+
+// DisableTwoFactorWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *ClientWithResponses) DisableTwoFactorWithResponse(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error) {
+	rsp, err := c.DisableTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisableTwoFactorResponse(rsp)
+}
+
+// RegenerateRecoveryCodesWithBodyWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateRecoveryCodesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateRecoveryCodesResponse(rsp)
+}
+
+// RegenerateRecoveryCodesWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateRecoveryCodesWithResponse(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateRecoveryCodes(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateRecoveryCodesResponse(rsp)
+}
+
+// StartTwoFactorWithResponse Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+func (c *ClientWithResponses) StartTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartTwoFactorResponse, error) {
+	rsp, err := c.StartTwoFactor(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartTwoFactorResponse(rsp)
+}
+
 // OffboardingWithResponse Keys with this name from the files a current helper has read
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20253,6 +21214,32 @@ func (c *ClientWithResponses) AddTeamMemberWithResponse(ctx context.Context, tea
 		return nil, err
 	}
 	return ParseAddTeamMemberResponse(rsp)
+}
+
+// SetOrganizationTwoFactorWithBodyWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *ClientWithResponses) SetOrganizationTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error) {
+	rsp, err := c.SetOrganizationTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOrganizationTwoFactorResponse(rsp)
+}
+
+// SetOrganizationTwoFactorWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *ClientWithResponses) SetOrganizationTwoFactorWithResponse(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error) {
+	rsp, err := c.SetOrganizationTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOrganizationTwoFactorResponse(rsp)
 }
 
 // CreateOrganizationWithBodyWithResponse Create an organization; the caller becomes its owner (browser sessions only)
@@ -22985,6 +23972,167 @@ func ParseSwitchAccountResponse(rsp *http.Response) (*SwitchAccountResponse, err
 	return response, nil
 }
 
+// ParseGetTwoFactorResponse parses an HTTP response from a GetTwoFactorWithResponse call
+func ParseGetTwoFactorResponse(rsp *http.Response) (*GetTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TwoFactorStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConfirmTwoFactorResponse parses an HTTP response from a ConfirmTwoFactorWithResponse call
+func ParseConfirmTwoFactorResponse(rsp *http.Response) (*ConfirmTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConfirmTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RecoveryCodes
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisableTwoFactorResponse parses an HTTP response from a DisableTwoFactorWithResponse call
+func ParseDisableTwoFactorResponse(rsp *http.Response) (*DisableTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisableTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRegenerateRecoveryCodesResponse parses an HTTP response from a RegenerateRecoveryCodesWithResponse call
+func ParseRegenerateRecoveryCodesResponse(rsp *http.Response) (*RegenerateRecoveryCodesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegenerateRecoveryCodesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RecoveryCodes
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartTwoFactorResponse parses an HTTP response from a StartTwoFactorWithResponse call
+func ParseStartTwoFactorResponse(rsp *http.Response) (*StartTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TwoFactorSetup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseOffboardingResponse parses an HTTP response from a OffboardingWithResponse call
 func ParseOffboardingResponse(rsp *http.Response) (*OffboardingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -23476,6 +24624,39 @@ func ParseAddTeamMemberResponse(rsp *http.Response) (*AddTeamMemberResponse, err
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Team
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetOrganizationTwoFactorResponse parses an HTTP response from a SetOrganizationTwoFactorWithResponse call
+func ParseSetOrganizationTwoFactorResponse(rsp *http.Response) (*SetOrganizationTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetOrganizationTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Organization
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

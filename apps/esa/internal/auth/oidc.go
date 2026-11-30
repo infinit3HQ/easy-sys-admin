@@ -206,12 +206,13 @@ func (o *OIDC) Callback(w http.ResponseWriter, r *http.Request) {
 		loginError(w, r, "failed")
 		return
 	}
-	if err := o.sessions.Start(r.Context(), w, r, res.User.ID, res.AccountID); err != nil {
+	next, err := o.sessions.Begin(r.Context(), w, r, res.User.ID, res.AccountID, st.ReturnTo)
+	if err != nil {
 		o.log.Error("start session", "err", err)
 		loginError(w, r, "failed")
 		return
 	}
-	http.Redirect(w, r, st.ReturnTo, http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 // takeState reads and clears the login state cookie.

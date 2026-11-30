@@ -29,18 +29,22 @@ var devIdentity = fleet.Identity{
 //	GET  /auth/callback/{provider}  provider redirect target
 //	POST /auth/password/login       email and password sign-in (form)
 //	POST /auth/password/signup      create an email and password account (form)
-//	POST /auth/dev-login            sign in as the dev user (dev mode)
+//	POST /auth/two-factor           second sign-in step: an authenticator or recovery code (form)
+//	POST /auth/dev-login            sign in as the dev user (dev mode, never asks for a code)
 //	POST /auth/logout               end the session
 //	POST /auth/logout-all           end every session of the signed-in user
 func Routes(mux *http.ServeMux, cfg config.Config, oidc map[string]*OIDC, sessions *Sessions, fl *fleet.Service, log *slog.Logger) {
 	a := cfg.Auth
+	// start finishes the first sign-in step: a session, or the two-factor
+	// code page for a user who has it on.
 	start := func(w http.ResponseWriter, r *http.Request, res fleet.SignInResult) {
-		if err := sessions.Start(r.Context(), w, r, res.User.ID, res.AccountID); err != nil {
+		next, err := sessions.Begin(r.Context(), w, r, res.User.ID, res.AccountID, safeReturnTo(r.FormValue("return_to")))
+		if err != nil {
 			log.Error("start session", "err", err)
 			loginError(w, r, "failed")
 			return
 		}
-		http.Redirect(w, r, safeReturnTo(r.FormValue("return_to")), http.StatusSeeOther)
+		http.Redirect(w, r, next, http.StatusSeeOther)
 	}
 
 	mux.HandleFunc("GET /auth/login/{provider}", func(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +60,49 @@ func Routes(mux *http.ServeMux, cfg config.Config, oidc map[string]*OIDC, sessio
 			return
 		}
 		http.NotFound(w, r)
+	})
+
+	mux.HandleFunc("POST /auth/two-factor", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		p, ok, err := sessions.Pending(ctx, r)
+		if err != nil {
+			log.Error("pending sign-in", "err", err)
+			loginError(w, r, "failed")
+			return
+		}
+		if !ok {
+			loginError(w, r, "two_factor_expired")
+			return
+		}
+		// Counted before the code is checked, per user and per address.
+		ticket, code := fl.TwoFactorReserve(ctx, p.UserID, clientIP(r))
+		if code != "" {
+			twoFactorError(w, r, code)
+			return
+		}
+		err = fl.VerifySignInCode(ctx, p.UserID, p.AccountID, r.FormValue("code"))
+		switch {
+		case errors.Is(err, fleet.ErrBadCode):
+			twoFactorError(w, r, "bad_code")
+			return
+		case err != nil:
+			fl.SignInRelease(ticket)
+			log.Error("two-factor sign in", "err", err)
+			twoFactorError(w, r, "failed")
+			return
+		}
+		fl.TwoFactorSucceed(ticket)
+		done, err := sessions.Finish(ctx, w, r, p)
+		if err != nil {
+			log.Error("start session", "err", err)
+			loginError(w, r, "failed")
+			return
+		}
+		if !done {
+			loginError(w, r, "two_factor_expired")
+			return
+		}
+		http.Redirect(w, r, safeReturnTo(p.ReturnTo), http.StatusSeeOther)
 	})
 
 	if a.Password {
@@ -234,7 +281,13 @@ func Routes(mux *http.ServeMux, cfg config.Config, oidc map[string]*OIDC, sessio
 				loginError(w, r, "failed")
 				return
 			}
-			start(w, r, res)
+			// Dev mode never asks for a two-factor code.
+			if err := sessions.Start(r.Context(), w, r, res.User.ID, res.AccountID); err != nil {
+				log.Error("start session", "err", err)
+				loginError(w, r, "failed")
+				return
+			}
+			http.Redirect(w, r, safeReturnTo(r.FormValue("return_to")), http.StatusSeeOther)
 		})
 	}
 
@@ -280,6 +333,10 @@ func loopbackRequest(r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+func twoFactorError(w http.ResponseWriter, r *http.Request, code string) {
+	http.Redirect(w, r, twoFactorPage+"&error="+code, http.StatusSeeOther)
 }
 
 func signupError(w http.ResponseWriter, r *http.Request, code string) {

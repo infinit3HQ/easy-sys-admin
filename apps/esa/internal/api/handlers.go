@@ -30,7 +30,7 @@ var errUnauthenticated = errors.New("unauthenticated")
 // through the bearer and session middlewares.
 func Mount(mux *http.ServeMux, fl *fleet.Service, sessions *auth.Sessions, authCfg config.AuthConfig, log *slog.Logger) {
 	h := &Handlers{fleet: fl, sessions: sessions, auth: authCfg, log: log}
-	strict := NewStrictHandlerWithOptions(h, nil, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(h, []StrictMiddlewareFunc{twoFactorGate}, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON for this endpoint.", "")
 		},
@@ -85,6 +85,8 @@ func errorStatus(err error) (status int, code, msg, field string) {
 		return http.StatusUnauthorized, "unauthorized", "Sign in, or send an API token.", ""
 	case errors.As(err, &verr):
 		return http.StatusBadRequest, "bad_request", verr.Message, verr.Field
+	case errors.Is(err, fleet.ErrTwoFactorRequired):
+		return http.StatusForbidden, "two_factor_required", "This organization requires two-factor sign-in. Turn it on in Settings, or switch to another space.", ""
 	case errors.Is(err, fleet.ErrForbidden):
 		return http.StatusForbidden, "forbidden", "Your role or token does not allow this.", ""
 	case errors.Is(err, fleet.ErrNotFound):

@@ -114,6 +114,9 @@ func (s *Service) roleOn(ctx context.Context, a Actor, groupID *int64) (Role, er
 
 // canAct is a.can with an effective role in place of the organization role.
 func canAct(a Actor, role Role, min Role, scope Scope) error {
+	if a.TwoFactorMissing {
+		return ErrTwoFactorRequired
+	}
 	if !role.AtLeast(min) || !a.hasScope(scope) {
 		return ErrForbidden
 	}
