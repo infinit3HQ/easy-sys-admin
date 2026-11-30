@@ -334,6 +334,7 @@ The project itself is AGPL-3.0-only, copyright 2026 Niraj Dilshan and contributo
 | prettier | 3.9.10 | MIT |
 | punycode | 2.3.1 | MIT |
 | qified | 0.10.1 | MIT |
+| qrcode-generator | 2.0.4 | MIT |
 | radix-ui | 1.8.1 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |

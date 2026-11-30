@@ -7,7 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { createApiClient } from '@esa/api'
 import type { ApiClient, Group, Me, Server } from '@esa/api'
-import { call } from '#/lib/api'
+import { ApiError, call } from '#/lib/api'
 import { apiOrigin } from '#/server/proxy'
 
 const VERSION = '1.0.0'
@@ -719,7 +719,14 @@ export async function handleMcp(request: Request): Promise<Response> {
   let me: Me
   try {
     me = await call(clientFor(token).GET('/me'))
-  } catch {
+  } catch (e) {
+    // The token's organization requires two-factor sign-in of its owner.
+    if (e instanceof ApiError && e.code === 'two_factor_required') {
+      return Response.json(
+        { error: { code: e.code, message: e.message } },
+        { status: 403 },
+      )
+    }
     return unauthorized('The token is invalid, expired, or revoked.')
   }
   return handler.fetch(request, {

@@ -17,6 +17,11 @@ export const q = {
       queryFn: () => call(api().GET('/me')),
       staleTime: 60_000,
     }),
+  twoFactor: () =>
+    queryOptions({
+      queryKey: ['two-factor'],
+      queryFn: () => call(api().GET('/me/two-factor')),
+    }),
   overview: () =>
     queryOptions({
       queryKey: ['overview'],
