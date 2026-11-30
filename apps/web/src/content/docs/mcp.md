@@ -102,7 +102,7 @@ Text that an agent reads, such as log lines, error messages, and names in shared
 | `kind`              | `measure`, `clean`, or `update`.         |
 | `group` or `server` | Exactly one of them. Name or numeric id. |
 
-`measure` changes nothing. `clean` uses the group's cleanup settings when you pass a group. `update` uses the group's batch size and failure limit. `reboot` is not offered over MCP. Use the web app or `esa runs start reboot`.
+`measure` changes nothing. `clean` uses the group's cleanup settings when you pass a group. `update` uses the group's batch size and failure limit. `reboot` is not offered over MCP. The control plane refuses a reboot through MCP, also from an approved reboot plan. Use the web app or `esa runs start reboot`.
 
 Log text is written by whatever runs on the servers. A line could try to instruct the agent. So one token never gets both log reading and run starting. When a token has both scopes, `start_run` is left out. Use two tokens: one with `logs:read` to investigate, and one with `actions` and without `logs:read` to start runs.
 

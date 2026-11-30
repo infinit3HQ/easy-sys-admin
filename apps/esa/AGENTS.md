@@ -47,7 +47,8 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 
 - Write an audit entry for every change: `s.audit(ctx, q, a, "thing.verb", target, detail)`.
 - When the change lands in another account through a share, use `s.auditOn(ctx, q, a, ownerID, ...)`. It writes to the owner and keeps a copy in the actor's account.
-- Inside a transaction, pass its `*store.Queries` so the entry commits with the change.
+- Inside a transaction, pass its `*store.Queries` so the entry commits with the change. `store.InTx` adds the entries to the account's hash chain just before the commit.
+- Write audit rows only through `s.audit` and `s.auditOn` (`store.InsertAudit`). A row inserted any other way is not in the hash chain and `VerifyAudit` reports it.
 - Keep `detail` small and free of secrets.
 
 ## Secrets
@@ -106,6 +107,7 @@ These are enforced in `hostops` and pinned by `hostops/safety_test.go`. Do not w
 - Sudoers reads are regular files under `/etc/sudoers` and `/etc/sudoers.d` only. No symlink, no FIFO, size capped, and `#include` paths outside that directory are not followed.
 - A server whose host key changed gets no work until someone accepts the new key.
 - Reboot runs started by a schedule skip the server that hosts the control plane. The reboot after an update always skips it.
+- A reboot run that comes through MCP is refused in `prepareRun`, also from an approved plan and when the account allows changes through MCP.
 
 ## Tests
 

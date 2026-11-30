@@ -27,13 +27,17 @@ var _ StrictServerInterface = (*Handlers)(nil)
 
 var errUnauthenticated = errors.New("unauthenticated")
 
+// strictMiddlewares wrap every operation. A middleware listed later wraps
+// the ones before it, so twoFactorGate runs first and mcpReadOnly second:
+// a member who still has to turn on two-factor sign-in gets
+// two_factor_required, also through MCP.
+var strictMiddlewares = []StrictMiddlewareFunc{mcpReadOnly, twoFactorGate}
+
 // Mount registers /api/v1/* on mux. Requests must already have passed
 // through the bearer and session middlewares.
 func Mount(mux *http.ServeMux, fl *fleet.Service, sessions *auth.Sessions, authCfg config.AuthConfig, log *slog.Logger) {
 	h := &Handlers{fleet: fl, sessions: sessions, auth: authCfg, log: log}
-	// A strict middleware listed later wraps the ones before it, so
-	// twoFactorGate runs first and mcpReadOnly second.
-	strict := NewStrictHandlerWithOptions(h, []StrictMiddlewareFunc{mcpReadOnly, twoFactorGate}, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(h, strictMiddlewares, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON for this endpoint.", "")
 		},

@@ -115,7 +115,7 @@ Reading logs needs admin rights on the server's group, and `operate` access when
 - `measure` reports reclaimable space and changes nothing.
 - `clean` prunes idle build cache and old VS Code copies, with the group's settings when started on a group.
 - `update` installs package updates in batches, using the group's batch size and failure limit (one server at a time and stop at the first failure when started on a server).
-- `reboot` is not offered over MCP. Use the web app or `esa runs start reboot`.
+- `reboot` is not offered over MCP. The control plane refuses a reboot run that comes through MCP, also from an approved reboot plan and when changes through MCP are on. Use the web app or `esa runs start reboot`.
 - On a server or group shared with `view` access, the tool refuses before calling the API and tells the agent to ask the owning organization for `operate` access.
 - Starting runs needs admin rights on that group: the organization role, or an extra team that holds the group. The tool is marked destructive for the client.
 - `start_run`, `propose_fix_plan`, and `execute_approved_fix_plan` are refused with `mcp_read_only` until an owner allows changes through MCP. `list_fix_plans` and `get_fix_plan` are reads and keep working.

@@ -149,3 +149,87 @@ func TestMCPReadOnlyErrorStatus(t *testing.T) {
 		t.Errorf("owner message = %q", msg)
 	}
 }
+
+// The write endpoints added with kept login expiry, two-factor sign-in, key
+// rotation, audit export, and link tokens in the request body are refused
+// through MCP while changes are off. Audit verification is a read. With
+// changes on, accepting links and two-factor setup stay refused for tokens.
+func TestMCPReadOnlyCoversSecurityEndpoints(t *testing.T) {
+	fl, h := newTestAPI(t)
+	ctx := context.Background()
+	res, err := fl.SignIn(ctx, fleet.Identity{Issuer: "test", Subject: "owner", Email: "owner@example.com", Name: "owner"}, fleet.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	owner := fleet.Actor{UserID: res.User.ID, AccountID: res.AccountID, Role: fleet.RoleOwner, Source: fleet.SourceWeb, SignedInAt: &now}
+	_, agent, err := fl.CreateToken(ctx, owner, "agent", []fleet.Scope{fleet.ScopeRead, fleet.ScopeActions, fleet.ScopeAdmin}, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := `{"token":"not-a-real-link-token"}`
+	writes := []struct {
+		name, method, path, body string
+		allowed                  int
+		allowedCode              string
+	}{
+		{"delete a kept login", http.MethodDelete, "/api/v1/servers/424242/kept-login", "", http.StatusNotFound, "not_found"},
+		{"start a key rotation", http.MethodPost, "/api/v1/settings/ssh-key/rotation", "", http.StatusConflict, "reauth_required"},
+		{"finish a key rotation", http.MethodPost, "/api/v1/settings/ssh-key/rotation/finish", `{"force":false}`, http.StatusConflict, "reauth_required"},
+		{"add an audit export destination", http.MethodPost, "/api/v1/audit-sinks", `{"name":"x","kind":"webhook","url":"https://example.com/hook"}`, 0, ""},
+		{"delete an audit export destination", http.MethodDelete, "/api/v1/audit-sinks/424242", "", http.StatusNotFound, "not_found"},
+		{"accept an invite", http.MethodPost, "/api/v1/invites/accept", link, http.StatusForbidden, "forbidden"},
+		{"accept a share link", http.MethodPost, "/api/v1/shares/accept", `{"token":"not-a-real-link-token","teamId":1}`, http.StatusForbidden, "forbidden"},
+		{"start two-factor setup", http.MethodPost, "/api/v1/me/two-factor/setup", "", http.StatusForbidden, "forbidden"},
+		{"require two-factor sign-in", http.MethodPut, "/api/v1/org/two-factor", `{"required":true}`, http.StatusForbidden, "forbidden"},
+		{"allow MCP changes", http.MethodPut, "/api/v1/org/mcp-writes", `{"allow":true}`, http.StatusForbidden, "forbidden"},
+	}
+	for _, c := range writes {
+		code, errCode := doJSON(t, h, c.method, c.path, agent, false, c.body)
+		if code != http.StatusForbidden || errCode != "mcp_read_only" {
+			t.Errorf("%s with changes off: %d %q, want 403 mcp_read_only", c.name, code, errCode)
+		}
+	}
+	if code, errCode := doJSON(t, h, http.MethodGet, "/api/v1/activity/verify", agent, true, ""); code != http.StatusOK {
+		t.Errorf("verify the audit chain through MCP: %d %q, want 200", code, errCode)
+	}
+
+	if _, err := fl.SetMCPWrites(ctx, owner, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range writes {
+		if c.allowed == 0 {
+			continue
+		}
+		code, errCode := doJSON(t, h, c.method, c.path, agent, true, c.body)
+		if code != c.allowed || errCode != c.allowedCode {
+			t.Errorf("%s with changes on: %d %q, want %d %q", c.name, code, errCode, c.allowed, c.allowedCode)
+		}
+	}
+}
+
+// A member who still has to turn on two-factor sign-in is told so before
+// the MCP setting is checked.
+func TestTwoFactorGateRunsBeforeMCPReadOnly(t *testing.T) {
+	ran := false
+	handler := StrictHandlerFunc(func(context.Context, http.ResponseWriter, *http.Request, any) (any, error) {
+		ran = true
+		return nil, nil
+	})
+	// The same wrapping as the generated strict handler.
+	for _, m := range strictMiddlewares {
+		handler = m(handler, "StartRun")
+	}
+	a := fleet.Actor{UserID: 1, AccountID: 1, Role: fleet.RoleOwner, Source: fleet.SourceMCP, TokenID: 1, TwoFactorMissing: true}
+	ctx := fleet.WithActor(context.Background(), a)
+	_, err := handler(ctx, httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/runs", nil), nil)
+	if !errors.Is(err, fleet.ErrTwoFactorRequired) || ran {
+		t.Fatalf("got %v (ran=%v), want two_factor_required first", err, ran)
+	}
+	a.TwoFactorMissing = false
+	_, err = handler(fleet.WithActor(context.Background(), a), httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/runs", nil), nil)
+	var ro *fleet.MCPReadOnlyError
+	if !errors.As(err, &ro) || ran {
+		t.Fatalf("got %v (ran=%v), want mcp_read_only", err, ran)
+	}
+}

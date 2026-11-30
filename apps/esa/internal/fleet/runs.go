@@ -160,6 +160,11 @@ func (s *Service) prepareRun(ctx context.Context, a Actor, req RunRequest, q *st
 	default:
 		return store.Run{}, invalid("kind", "must be measure, clean, update, or reboot")
 	}
+	// MCP never reboots a server, directly or through an approved plan, even
+	// when the account allows changes through MCP.
+	if req.Kind == RunReboot && a.Source == SourceMCP {
+		return store.Run{}, invalid("kind", "a reboot is not offered over MCP; use the web app or the CLI")
+	}
 
 	// Servers may be the actor's own or shared with operate access, but a
 	// run's servers always belong to one owning account, which owns the run.
