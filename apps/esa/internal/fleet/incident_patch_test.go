@@ -95,3 +95,38 @@ func TestAvailableHostFix(t *testing.T) {
 		t.Fatal("unknown package type matched host")
 	}
 }
+
+func TestDraftRPMPatchFromScan(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	a := signIn(t, s, "rpm-notice")
+	srv := lifecycleServer(t, s, a, "rocky")
+	now := s.now()
+	pending := proto.PendingUpdates{Packages: []proto.PendingPackage{
+		{Name: "openssl.x86_64", From: "1", To: "2"}, {Name: "openssl.i686", From: "1", To: "2"},
+	}}
+	if err := s.db.Create(&store.ServerState{ServerID: srv.ID, Status: "ok", UpdatesAt: &now, Updates: store.MustJSON(pending)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"descriptor":{"name":"grype","db":{"built":"` + now.UTC().Format(time.RFC3339) + `"}},"matches":[{"artifact":{"type":"rpm","name":"openssl","version":"1","purl":"pkg:rpm/rocky/openssl@1?arch=x86_64"},"vulnerability":{"id":"CVE-test","knownExploited":[{}],"fix":{"state":"fixed","versions":["2"]}}}]}`
+	if _, err := s.ImportScan(ctx, a, srv.ID, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	notices, err := s.ListIncidents(ctx, a, IncidentFilter{})
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("notices %v, %v", notices, err)
+	}
+	names := []string{"openssl.x86_64"}
+	if got := incidentState(t, s, a, notices[0].ID); !slices.Equal(got.PatchPackages, names) {
+		t.Fatalf("matched packages %v", got.PatchPackages)
+	}
+	token := a
+	token.Source, token.TokenID, token.Scopes = SourceAPI, 1, []Scope{ScopeActions}
+	if _, err := s.LatestScan(ctx, token, srv.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("actions token read a scan: %v", err)
+	}
+	plan, err := s.DraftIncidentPatchPlan(ctx, token, notices[0].ID, names, nil)
+	if err != nil || !slices.Equal(plan.Body.Packages, names) {
+		t.Fatalf("actions token draft: %v %v", plan.Body.Packages, err)
+	}
+}

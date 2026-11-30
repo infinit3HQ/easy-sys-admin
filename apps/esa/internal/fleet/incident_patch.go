@@ -52,7 +52,7 @@ func (s *Service) incidentPatchPackages(ctx context.Context, a Actor, row store.
 			}
 		}
 	} else {
-		scan, err := s.LatestScan(ctx, a, row.ServerID)
+		scan, err := s.scanForServer(ctx, row.AccountID, row.ServerID)
 		if err != nil || scan.Stale {
 			return nil, err
 		}
@@ -64,9 +64,16 @@ func (s *Service) incidentPatchPackages(ctx context.Context, a Actor, row store.
 			if m.ID != row.Subject && !slices.Contains(m.Aliases, row.Subject) {
 				continue
 			}
-			p, ok := candidates[m.Package]
+			name := m.Package
+			if m.PackageType == "rpm" {
+				if m.Arch == "" {
+					continue
+				}
+				name += "." + m.Arch
+			}
+			p, ok := candidates[name]
 			if ok && availableHostFix(m, p) {
-				eligible[m.Package] = true
+				eligible[p.Name] = true
 			}
 		}
 	}

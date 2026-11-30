@@ -1904,7 +1904,7 @@ paths:
             schema: { $ref: '#/components/schemas/IncidentPatchRequest' }
       responses:
         '200':
-          description: The submitted plan, or an existing active draft
+          description: The newly submitted plan or the plan already linked to the notice
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FixPlan' }
@@ -4309,7 +4309,7 @@ components:
       type: object
       required: [packages]
       properties:
-        previousPlanId: { type: integer, format: int64, description: Latest plan shown on the notice before this request. }
+        previousPlanId: { type: integer, format: int64, description: Send the current linked plan ID to replace an inactive plan. A missing or stale ID returns the linked plan. An active or executing plan is always reused. }
         packages:
           type: array
           minItems: 1

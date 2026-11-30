@@ -3679,7 +3679,7 @@ export interface components {
         IncidentPatchRequest: {
             /**
              * Format: int64
-             * @description Latest plan shown on the notice before this request.
+             * @description Send the current linked plan ID to replace an inactive plan. A missing or stale ID returns the linked plan. An active or executing plan is always reused.
              */
             previousPlanId?: number;
             /** @description The package names shown on the notice. Changed evidence requires a fresh review. */
@@ -6863,7 +6863,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The submitted plan, or an existing active draft */
+            /** @description The newly submitted plan or the plan already linked to the notice */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ const (
 
 // VulnMatch is one advisory for one installed package, from a scanner.
 type VulnMatch struct {
+	Arch           string   `json:"arch,omitempty"`
 	PackageType    string   `json:"packageType,omitempty"`
 	ID             string   `json:"id"`
 	Aliases        []string `json:"aliases,omitempty"`
@@ -89,10 +91,12 @@ type grypeReport struct {
 			Name     string `json:"name"`
 			Version  string `json:"version"`
 			Arch     string `json:"arch"`
+			PURL     string `json:"purl"`
 			Type     string `json:"type"`
 			Metadata struct {
-				ImageID   string `json:"imageID"`
-				UserInput string `json:"userInput"`
+				Architecture string `json:"architecture"`
+				ImageID      string `json:"imageID"`
+				UserInput    string `json:"userInput"`
 			} `json:"metadata"`
 		} `json:"artifact"`
 	} `json:"matches"`
@@ -147,7 +151,16 @@ func parseGrype(raw []byte) (scanner, version string, built *time.Time, matches 
 		if image == "" {
 			image = m.Artifact.Metadata.UserInput
 		}
-		key := matchKey{name: m.Artifact.Name, version: m.Artifact.Version, arch: m.Artifact.Arch, packageType: m.Artifact.Type, image: image}
+		arch := m.Artifact.Arch
+		if arch == "" {
+			arch = m.Artifact.Metadata.Architecture
+		}
+		if arch == "" && m.Artifact.PURL != "" {
+			if u, err := url.Parse(m.Artifact.PURL); err == nil {
+				arch = u.Query().Get("arch")
+			}
+		}
+		key := matchKey{name: m.Artifact.Name, version: m.Artifact.Version, arch: arch, packageType: m.Artifact.Type, image: image}
 		keyFor := func(id string) matchKey {
 			key := key
 			key.advisory = id
@@ -161,7 +174,7 @@ func parseGrype(raw []byte) (scanner, version string, built *time.Time, matches 
 			index, found = byKey[keyFor(alias)]
 		}
 		vm := VulnMatch{
-			PackageType: m.Artifact.Type, ID: v.ID, Aliases: aliases, Package: m.Artifact.Name, Version: m.Artifact.Version,
+			Arch: arch, PackageType: m.Artifact.Type, ID: v.ID, Aliases: aliases, Package: m.Artifact.Name, Version: m.Artifact.Version,
 			Severity: strings.ToLower(v.Severity), FixState: v.Fix.State, FixedIn: v.Fix.Versions,
 			KnownExploited: len(v.KnownExploited) > 0,
 			ImageDigest:    m.Artifact.Metadata.ImageID,
@@ -318,8 +331,13 @@ func (s *Service) LatestScan(ctx context.Context, a Actor, serverID int64) (Scan
 	if err != nil {
 		return ScanView{}, err
 	}
+	return s.scanForServer(ctx, srv.AccountID, srv.ID)
+}
+
+// The caller has checked visibility or loaded a notice in its owning space.
+func (s *Service) scanForServer(ctx context.Context, accountID, serverID int64) (ScanView, error) {
 	var row store.ScanImport
-	err = s.db.WithContext(ctx).Where("server_id = ?", srv.ID).Order("id desc").Take(&row).Error
+	err := s.db.WithContext(ctx).Where("account_id = ? AND server_id = ?", accountID, serverID).Order("id desc").Take(&row).Error
 	if err != nil {
 		return ScanView{Matches: []VulnMatch{}, Stale: true,
 			Coverage: "No scan was imported for this server. That is not a clean result."}, nil
@@ -342,9 +360,9 @@ func (s *Service) LatestScan(ctx context.Context, a Actor, serverID int64) (Scan
 		v.Stale = true
 		v.Coverage += " The scan is from " + row.ImportedAt.UTC().Format("Jan 2") + "; the packages may have changed since."
 	}
-	v.RunningKernel = s.runningKernel(ctx, srv.ID)
+	v.RunningKernel = s.runningKernel(ctx, serverID)
 	idle := markIdleKernels(v.Matches, v.RunningKernel)
-	excepted := s.markExceptions(ctx, srv.ID, v.Matches)
+	excepted := s.markExceptions(ctx, serverID, v.Matches)
 	sortMatches(v.Matches)
 	if excepted > 0 {
 		v.Coverage += fmt.Sprintf(" %d matches are excepted until a date. An exception is not a fix.", excepted)

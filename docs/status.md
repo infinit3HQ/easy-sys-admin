@@ -44,7 +44,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 
 ### Plans and approvals
 
-- Admins can draft a single-server patch plan from an overdue security update notice or a known-exploited advisory with a verified pending fix. The notice shows the latest linked plan and run result. A run never resolves a notice. Older scans without package type information need a fresh import to offer a draft.
+- Admins can draft a single-server patch plan from an overdue security update notice or a known-exploited advisory with a verified pending fix. The notice shows the latest linked plan and run result. A run never resolves a notice. Disabling the overdue update rule keeps its existing alert and notice open until the rule is enabled and fresh evidence clears them. RPM drafts use the scan architecture and the exact package name reported by DNF. Older scans without package type information need a fresh import to offer a draft.
 
 - A person, `esa plans`, or a token with `actions` and without `logs:read` can propose a typed update, cleanup, reboot, or measure plan. Only a person in the web app can approve it, for 30 minutes, and the Plans page shows every step, server, and package first.
 - A second execute returns the same run. Two executions at the same time also share that one run.
