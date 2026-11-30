@@ -174,8 +174,10 @@ Every user has one personal space, private to them. An organization is a space w
 | GET | `/org/invites` | Session or token | Pending invites of the current organization (owners and admins) |
 | POST | `/org/invites` | Session or token | Create a one-time invite link (owners and admins; only owners invite owners). The link is shown once. |
 | DELETE | `/org/invites/{inviteId}` | Session or token | Revoke a pending invite |
-| GET | `/invites/{token}` | Session or token | What an invite link offers, for the signed-in user |
-| POST | `/invites/{token}/accept` | Session or token | Join the organization and switch this session to it (browser sessions only) |
+| POST | `/invites/preview` | Session or token | What an invite link offers, for the signed-in user. The token travels in the body, not the path. |
+| POST | `/invites/accept` | Session or token | Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path. |
+| GET | `/invites/{token}` | Session or token | What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path. |
+| POST | `/invites/{token}/accept` | Session or token | Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path. |
 
 ## sharing
 
@@ -189,8 +191,10 @@ An organization can share a group, and the servers in it, with another organizat
 | DELETE | `/share-links/{linkId}` | Session or token | Revoke a pending share link |
 | PATCH | `/group-shares/{shareId}` | Session or token | Change a share's access (admins of the owning team) |
 | DELETE | `/group-shares/{shareId}` | Session or token | Stop sharing (admins of the owning team), or remove a group shared with you (admins of the receiving team) |
-| GET | `/shares/{token}` | Session or token | What a share link offers, and which of the caller's teams can accept it |
-| POST | `/shares/{token}/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only) |
+| POST | `/shares/preview` | Session or token | What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path. |
+| POST | `/shares/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path. |
+| GET | `/shares/{token}` | Session or token | What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path. |
+| POST | `/shares/{token}/accept` | Session or token | Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path. |
 
 ## agent
 
