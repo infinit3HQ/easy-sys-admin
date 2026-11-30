@@ -18,8 +18,10 @@ import (
 )
 
 type accountSigner struct {
-	signer    ssh.Signer
-	publicKey string
+	accountID   int64
+	signer      ssh.Signer
+	publicKey   string
+	fingerprint string
 }
 
 func keyContext(accountID int64) string { return "account_key:" + strconv.FormatInt(accountID, 10) }
@@ -48,25 +50,35 @@ func (s *Service) accountKey(ctx context.Context, accountID int64) (*accountSign
 	if err != nil {
 		return nil, fmt.Errorf("parse account key: %w", err)
 	}
-	k := &accountSigner{signer: signer, publicKey: row.PublicKey}
+	k := &accountSigner{accountID: accountID, signer: signer, publicKey: row.PublicKey, fingerprint: remote.Fingerprint(signer.PublicKey())}
 	s.signers[accountID] = k
 	return k, nil
 }
 
-func (s *Service) createAccountKey(ctx context.Context, accountID int64) (store.AccountKey, error) {
+// newKeyPair makes an ed25519 key pair and returns the public key and the
+// private key as PEM.
+func newKeyPair(comment string) (ssh.PublicKey, []byte, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return store.AccountKey{}, err
+		return nil, nil, err
 	}
-	block, err := ssh.MarshalPrivateKey(priv, "esa account "+strconv.FormatInt(accountID, 10))
+	block, err := ssh.MarshalPrivateKey(priv, comment)
 	if err != nil {
-		return store.AccountKey{}, err
+		return nil, nil, err
 	}
 	sshPub, err := ssh.NewPublicKey(pub)
 	if err != nil {
+		return nil, nil, err
+	}
+	return sshPub, pem.EncodeToMemory(block), nil
+}
+
+func (s *Service) createAccountKey(ctx context.Context, accountID int64) (store.AccountKey, error) {
+	sshPub, pemBytes, err := newKeyPair("esa account " + strconv.FormatInt(accountID, 10))
+	if err != nil {
 		return store.AccountKey{}, err
 	}
-	sealed, err := s.box.Seal(pem.EncodeToMemory(block), keyContext(accountID))
+	sealed, err := s.box.Seal(pemBytes, keyContext(accountID))
 	if err != nil {
 		return store.AccountKey{}, err
 	}
@@ -84,16 +96,16 @@ func (s *Service) createAccountKey(ctx context.Context, accountID int64) (store.
 }
 
 // AccountPublicKey returns the key the control plane logs in with, for the
-// settings page and manual installs.
+// settings page and manual installs. During a rotation it is the new key.
 func (s *Service) AccountPublicKey(ctx context.Context, a Actor) (publicKey, fingerprint string, err error) {
 	if err := a.can(RoleViewer, ScopeRead); err != nil {
 		return "", "", err
 	}
-	k, err := s.accountKey(ctx, a.AccountID)
+	k, err := s.newestLoginKey(ctx, a.AccountID)
 	if err != nil {
 		return "", "", err
 	}
-	return k.publicKey, remote.Fingerprint(k.signer.PublicKey()), nil
+	return k.publicKey, k.fingerprint, nil
 }
 
 // endpoint builds the SSH endpoint for a ready server.
@@ -112,11 +124,15 @@ func (s *Service) endpoint(ctx context.Context, srv store.Server) (remote.Endpoi
 	if err != nil {
 		return remote.Endpoint{}, fmt.Errorf("stored host key: %w", err)
 	}
-	k, err := s.accountKey(ctx, srv.AccountID)
+	keys, err := s.loginKeys(ctx, srv.AccountID)
 	if err != nil {
 		return remote.Endpoint{}, err
 	}
-	ep := remote.Endpoint{ServerID: srv.ID, Host: srv.Host, Port: srv.Port, User: srv.Username, HostKey: hk, Signer: k.signer}
+	first, next := keys.forServer(srv)
+	ep := remote.Endpoint{ServerID: srv.ID, Host: srv.Host, Port: srv.Port, User: srv.Username, HostKey: hk, Signer: first.signer}
+	if next != nil {
+		ep.NextSigner = next.signer
+	}
 	ep.Capabilities = s.helperCapabilities(ctx, srv, ep)
 	return ep, nil
 }

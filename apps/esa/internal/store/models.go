@@ -12,8 +12,11 @@ func Models() []any {
 		&Membership{},
 		&Session{},
 		&AuditEntry{},
+		&AuditChain{},
+		&AuditSink{},
 		&RetentionRun{},
 		&AccountKey{},
+		&AccountLoginKey{},
 		&Group{},
 		&Server{},
 		&ServerCredential{},
@@ -57,6 +60,9 @@ func Models() []any {
 		&TeamMember{},
 		&TeamGroup{},
 		&AuthEmailToken{},
+		&UserTOTP{},
+		&RecoveryCode{},
+		&PendingSignIn{},
 	}
 }
 
@@ -177,6 +183,12 @@ type Account struct {
 	WarningTimezone string `gorm:"not null;default:'UTC'"`
 	// WarningDigestAt is when the last daily warning summary was claimed.
 	WarningDigestAt *time.Time
+	// RequireTwoFactor stops members without two-factor sign-in from
+	// acting in this organization. A personal space never sets it.
+	RequireTwoFactor bool `gorm:"not null;default:false"`
+	// MCPWrites lets requests through MCP, and requests with a token made
+	// for MCP, change things in this account. Off unless an owner turns it on.
+	MCPWrites bool `gorm:"not null;default:false"`
 
 	PersonalUser *User `gorm:"foreignKey:PersonalOf;constraint:OnDelete:CASCADE"`
 }
@@ -233,6 +245,49 @@ type AuthEmailToken struct {
 	User User `gorm:"constraint:OnDelete:CASCADE"`
 }
 
+// UserTOTP is a user's authenticator app secret, sealed with the master key
+// under the context "totp:<user id>". EnabledAt is nil until the user has
+// confirmed a code; until then sign-in does not ask for one. LastStep is the
+// last time step a code was accepted for, so a code cannot be used twice.
+type UserTOTP struct {
+	UserID    int64  `gorm:"primaryKey;autoIncrement:false"`
+	SecretEnc string `gorm:"not null" json:"-"`
+	EnabledAt *time.Time
+	LastStep  int64     `gorm:"not null;default:0"`
+	CreatedAt time.Time `gorm:"not null"`
+
+	User User `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+func (UserTOTP) TableName() string { return "user_totps" }
+
+// RecoveryCode is one single-use code that stands in for an authenticator
+// app code. Only the SHA-256 of the code is stored.
+type RecoveryCode struct {
+	ID        int64  `gorm:"primaryKey"`
+	UserID    int64  `gorm:"not null;index"`
+	CodeHash  []byte `gorm:"not null;uniqueIndex" json:"-"`
+	UsedAt    *time.Time
+	CreatedAt time.Time `gorm:"not null"`
+
+	User User `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// PendingSignIn is a browser that passed the first sign-in step (password or
+// provider) and still has to enter a two-factor code. It is not a session:
+// nothing under /api accepts it. TokenHash is the SHA-256 of its cookie.
+type PendingSignIn struct {
+	TokenHash []byte    `gorm:"primaryKey"`
+	UserID    int64     `gorm:"not null;index"`
+	AccountID int64     `gorm:"not null"`
+	ReturnTo  string    `gorm:"not null;default:''"`
+	CreatedAt time.Time `gorm:"not null"`
+	ExpiresAt time.Time `gorm:"not null;index"`
+
+	User    User    `gorm:"constraint:OnDelete:CASCADE"`
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
+}
+
 // Membership is a user's role in an account.
 type Membership struct {
 	AccountID int64     `gorm:"primaryKey;autoIncrement:false"`
@@ -269,9 +324,26 @@ type AuditEntry struct {
 	Source    string `gorm:"not null;check:audit_log_source_check,source IN ('web','api','mcp','system')"`
 	// audit_log_created_at lets the prune find old rows without a full scan.
 	CreatedAt time.Time `gorm:"not null;index:audit_log_account_time,priority:2,sort:desc;index:audit_log_created_at"`
+	// PrevHash and Hash chain the rows of one account (see audit_chain.go).
+	// Rows written before the chain existed, and rows with no account, have
+	// neither. HashVersion names the encoding; 0 means not hashed.
+	PrevHash    []byte
+	Hash        []byte
+	HashVersion int16 `gorm:"not null;default:0"`
 
 	Account *Account `gorm:"constraint:OnDelete:CASCADE"`
 	User    *User    `gorm:"constraint:OnDelete:SET NULL"`
+}
+
+// AuditChain is the head of one account's audit hash chain. Writers lock
+// this row, so entries of one account are chained one at a time.
+type AuditChain struct {
+	AccountID int64 `gorm:"primaryKey;autoIncrement:false"`
+	LastID    int64 `gorm:"not null;default:0"`
+	LastHash  []byte
+	LastAt    time.Time `gorm:"not null"`
+
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
 }
 
 // TableName keeps the table name singular, as "audit_log" reads better than "audit_entries".

@@ -44,6 +44,27 @@ func (e ActivityEntrySource) Valid() bool {
 	}
 }
 
+// Defines values for ActivityMismatchReason.
+const (
+	Hash ActivityMismatchReason = "hash"
+	Head ActivityMismatchReason = "head"
+	Link ActivityMismatchReason = "link"
+)
+
+// Valid indicates whether the value is a known member of the ActivityMismatchReason enum.
+func (e ActivityMismatchReason) Valid() bool {
+	switch e {
+	case Hash:
+		return true
+	case Head:
+		return true
+	case Link:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertSeverity.
 const (
 	AlertSeverityCritical AlertSeverity = "critical"
@@ -119,27 +140,45 @@ func (e AlertRuleKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditSinkKind.
+const (
+	AuditSinkKindSyslog  AuditSinkKind = "syslog"
+	AuditSinkKindWebhook AuditSinkKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkKind enum.
+func (e AuditSinkKind) Valid() bool {
+	switch e {
+	case AuditSinkKindSyslog:
+		return true
+	case AuditSinkKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelKind.
 const (
-	Discord ChannelKind = "discord"
-	Email   ChannelKind = "email"
-	Ntfy    ChannelKind = "ntfy"
-	Slack   ChannelKind = "slack"
-	Webhook ChannelKind = "webhook"
+	ChannelKindDiscord ChannelKind = "discord"
+	ChannelKindEmail   ChannelKind = "email"
+	ChannelKindNtfy    ChannelKind = "ntfy"
+	ChannelKindSlack   ChannelKind = "slack"
+	ChannelKindWebhook ChannelKind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the ChannelKind enum.
 func (e ChannelKind) Valid() bool {
 	switch e {
-	case Discord:
+	case ChannelKindDiscord:
 		return true
-	case Email:
+	case ChannelKindEmail:
 		return true
-	case Ntfy:
+	case ChannelKindNtfy:
 		return true
-	case Slack:
+	case ChannelKindSlack:
 		return true
-	case Webhook:
+	case ChannelKindWebhook:
 		return true
 	default:
 		return false
@@ -488,10 +527,32 @@ func (e IncidentEventKind) Valid() bool {
 	}
 }
 
+// Defines values for KeyRotationServerState.
+const (
+	KeyRotationServerStateAttention KeyRotationServerState = "attention"
+	KeyRotationServerStateRotated   KeyRotationServerState = "rotated"
+	KeyRotationServerStateWaiting   KeyRotationServerState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the KeyRotationServerState enum.
+func (e KeyRotationServerState) Valid() bool {
+	switch e {
+	case KeyRotationServerStateAttention:
+		return true
+	case KeyRotationServerStateRotated:
+		return true
+	case KeyRotationServerStateWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlanBodyKind.
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
 	PlanBodyKindMeasure PlanBodyKind = "measure"
+	PlanBodyKindReboot  PlanBodyKind = "reboot"
 	PlanBodyKindUpdate  PlanBodyKind = "update"
 )
 
@@ -501,6 +562,8 @@ func (e PlanBodyKind) Valid() bool {
 	case PlanBodyKindClean:
 		return true
 	case PlanBodyKindMeasure:
+		return true
+	case PlanBodyKindReboot:
 		return true
 	case PlanBodyKindUpdate:
 		return true
@@ -943,11 +1006,22 @@ type AcceptShareRequest struct {
 	TeamId int64 `json:"teamId"`
 }
 
+// AcceptShareTokenRequest defines model for AcceptShareTokenRequest.
+type AcceptShareTokenRequest struct {
+	TeamId int64 `json:"teamId"`
+
+	// Token The secret part of the share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // AccessReport defines model for AccessReport.
 type AccessReport = proto.AccessReport
 
 // AccountLimits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 type AccountLimits struct {
+	// KeptLoginTtlSeconds How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL).
+	KeptLoginTtlSeconds int `json:"keptLoginTtlSeconds"`
+
 	// MaxOrganizations Organizations one person can own, not counting their personal space.
 	MaxOrganizations int `json:"maxOrganizations"`
 
@@ -1001,6 +1075,42 @@ type ActivityList struct {
 	RetentionHours int `json:"retentionHours"`
 }
 
+// ActivityMismatch defines model for ActivityMismatch.
+type ActivityMismatch struct {
+	Action    *string    `json:"action,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// Id The audit row. For reason head, the newest row the chain head names.
+	Id int64 `json:"id"`
+
+	// Reason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+	Reason ActivityMismatchReason `json:"reason"`
+}
+
+// ActivityMismatchReason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+type ActivityMismatchReason string
+
+// ActivityVerification defines model for ActivityVerification.
+type ActivityVerification struct {
+	// ChainStart Time of the oldest chained row still kept.
+	ChainStart *time.Time `json:"chainStart,omitempty"`
+
+	// Checked Chained rows that matched before the check stopped.
+	Checked int `json:"checked"`
+
+	// Legacy Rows written before the chain started. They have no hash and are not checked.
+	Legacy int64 `json:"legacy"`
+
+	// Mismatch The first row that does not match. Empty when ok is true.
+	Mismatch *ActivityMismatch `json:"mismatch,omitempty"`
+
+	// Ok True when every chained row matched and the newest row is the chain head.
+	Ok bool `json:"ok"`
+
+	// Unchained Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+	Unchained int64 `json:"unchained"`
+}
+
 // AddCertRequest defines model for AddCertRequest.
 type AddCertRequest struct {
 	Hostname string `json:"hostname"`
@@ -1016,10 +1126,10 @@ type AddServerRequest struct {
 	HostKey           string `json:"hostKey"`
 	HostsControlPlane *bool  `json:"hostsControlPlane,omitempty"`
 
-	// KeepLogin Store the login encrypted for later helper updates (owners only).
+	// KeepLogin Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
 	KeepLogin *bool `json:"keepLogin,omitempty"`
 
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login Login  `json:"login"`
 	Name  string `json:"name"`
 	Port  *int   `json:"port,omitempty"`
@@ -1101,6 +1211,51 @@ type AlertRuleInput struct {
 // AlertRuleList defines model for AlertRuleList.
 type AlertRuleList struct {
 	Items []AlertRule `json:"items"`
+}
+
+// AuditSink defines model for AuditSink.
+type AuditSink struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DeliveredId The newest audit row id delivered. Delivery resumes after it.
+	DeliveredId int64 `json:"deliveredId"`
+	Enabled     bool  `json:"enabled"`
+
+	// Failures Failed attempts in a row.
+	Failures int   `json:"failures"`
+	Id       int64 `json:"id"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind            AuditSinkKind `json:"kind"`
+	LastDeliveredAt *time.Time    `json:"lastDeliveredAt,omitempty"`
+
+	// LastError Empty after a delivery that worked.
+	LastError string `json:"lastError"`
+	Name      string `json:"name"`
+
+	// NextAttemptAt After a failure, the next try waits until this time.
+	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty"`
+
+	// Pending Audit rows of the account not delivered yet.
+	Pending int64 `json:"pending"`
+
+	// Target A safe description: the webhook host, or the syslog host and port.
+	Target string `json:"target"`
+}
+
+// AuditSinkKind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+type AuditSinkKind string
+
+// AuditSinkList defines model for AuditSinkList.
+type AuditSinkList struct {
+	Items []AuditSink `json:"items"`
+}
+
+// AuditSinkResult defines model for AuditSinkResult.
+type AuditSinkResult struct {
+	// Secret The webhook signing secret. Returned once, when created or replaced. esa stores it sealed.
+	Secret *string   `json:"secret,omitempty"`
+	Sink   AuditSink `json:"sink"`
 }
 
 // AuthConfig defines model for AuthConfig.
@@ -1237,6 +1392,22 @@ type ContainerList struct {
 	Items []Container `json:"items"`
 }
 
+// CreateAuditSinkRequest defines model for CreateAuditSinkRequest.
+type CreateAuditSinkRequest struct {
+	// Host syslog: the host name or address.
+	Host *string `json:"host,omitempty"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind AuditSinkKind `json:"kind"`
+	Name string        `json:"name"`
+
+	// Port syslog: the TLS port. Default 6514.
+	Port *int `json:"port,omitempty"`
+
+	// Url webhook: the https URL to POST to.
+	Url *string `json:"url,omitempty"`
+}
+
 // CreateChannelRequest defines model for CreateChannelRequest.
 type CreateChannelRequest struct {
 	// Config ntfy: url (with topic) and optional token. webhook: url and optional secret for an X-Esa-Signature HMAC. discord and slack: the incoming webhook url. email: smtpHost, smtpPort, username, password, from, to.
@@ -1260,16 +1431,21 @@ type CreateShareLinkRequest struct {
 // CreateTokenRequest defines model for CreateTokenRequest.
 type CreateTokenRequest struct {
 	// ExpiresInDays Days until the token expires. Absent means 90.
-	ExpiresInDays *int     `json:"expiresInDays,omitempty"`
-	Name          string   `json:"name"`
-	Scopes        *[]Scope `json:"scopes,omitempty"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// Mcp Make the token for an MCP client. Absent means false.
+	Mcp  *bool  `json:"mcp,omitempty"`
+	Name string `json:"name"`
+
+	// Scopes Absent or empty means read only. read is always added.
+	Scopes *[]Scope `json:"scopes,omitempty"`
 }
 
 // CreatedInvite defines model for CreatedInvite.
 type CreatedInvite struct {
 	Invite Invite `json:"invite"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1277,7 +1453,7 @@ type CreatedInvite struct {
 type CreatedShareLink struct {
 	Link ShareLink `json:"link"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1806,6 +1982,47 @@ type KeyOccurrence struct {
 	User       string    `json:"user"`
 }
 
+// KeyRotation defines model for KeyRotation.
+type KeyRotation struct {
+	// Active True while a new key waits to replace the current one.
+	Active  bool    `json:"active"`
+	Current SSHKey  `json:"current"`
+	Next    *SSHKey `json:"next,omitempty"`
+
+	// Servers SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed.
+	Servers []KeyRotationServer `json:"servers"`
+
+	// StartedAt When the rotation started. Absent when none is running.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// KeyRotationFinish defines model for KeyRotationFinish.
+type KeyRotationFinish struct {
+	// Force Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+	Force *bool `json:"force,omitempty"`
+}
+
+// KeyRotationServer defines model for KeyRotationServer.
+type KeyRotationServer struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+
+	// Note Why the server still has the old key. Empty otherwise.
+	Note string `json:"note"`
+
+	// State rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+	State KeyRotationServerState `json:"state"`
+}
+
+// KeyRotationServerState rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+type KeyRotationServerState string
+
+// LinkTokenRequest defines model for LinkTokenRequest.
+type LinkTokenRequest struct {
+	// Token The secret part of an invite or share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // Listener defines model for Listener.
 type Listener = proto.Listener
 
@@ -1820,7 +2037,7 @@ type LogList struct {
 	Items []LogLine `json:"items"`
 }
 
-// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 type Login struct {
 	Passphrase *string `json:"passphrase,omitempty"`
 
@@ -1868,9 +2085,18 @@ type Me struct {
 	// Limits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 	Limits AccountLimits `json:"limits"`
 
+	// McpWrites True when the current account allows changes through MCP. On a shared server the owning organization must allow them too.
+	McpWrites bool `json:"mcpWrites"`
+
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
-	User   User     `json:"user"`
+
+	// TwoFactorEnabled The user has two-factor sign-in on.
+	TwoFactorEnabled bool `json:"twoFactorEnabled"`
+
+	// TwoFactorRequired The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required.
+	TwoFactorRequired bool `json:"twoFactorRequired"`
+	User              User `json:"user"`
 
 	// ViaToken True when the request used an API token.
 	ViaToken bool `json:"viaToken"`
@@ -1885,8 +2111,11 @@ type Member struct {
 
 	// TeamIds Teams (from listTeams) the member is in.
 	TeamIds []int64 `json:"teamIds"`
-	UserId  int64   `json:"userId"`
-	You     bool    `json:"you"`
+
+	// TwoFactor The member has two-factor sign-in on.
+	TwoFactor bool  `json:"twoFactor"`
+	UserId    int64 `json:"userId"`
+	You       bool  `json:"you"`
 }
 
 // MemberList defines model for MemberList.
@@ -1961,10 +2190,16 @@ type Organization struct {
 	AdminTeamName string    `json:"adminTeamName"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Id            int64     `json:"id"`
-	MemberCount   int       `json:"memberCount"`
-	Name          string    `json:"name"`
-	Personal      bool      `json:"personal"`
-	Role          Role      `json:"role"`
+
+	// McpWrites Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work.
+	McpWrites   bool   `json:"mcpWrites"`
+	MemberCount int    `json:"memberCount"`
+	Name        string `json:"name"`
+	Personal    bool   `json:"personal"`
+
+	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
+	RequireTwoFactor bool `json:"requireTwoFactor"`
+	Role             Role `json:"role"`
 
 	// ViewerTeamName Display name of the built-in team holding everyone with the viewer role.
 	ViewerTeamName string `json:"viewerTeamName"`
@@ -1973,6 +2208,11 @@ type Organization struct {
 // OrganizationInput defines model for OrganizationInput.
 type OrganizationInput struct {
 	Name string `json:"name"`
+}
+
+// OrganizationTwoFactorRequest defines model for OrganizationTwoFactorRequest.
+type OrganizationTwoFactorRequest struct {
+	Required bool `json:"required"`
 }
 
 // PatchReport defines model for PatchReport.
@@ -2132,12 +2372,21 @@ type ProbeResult struct {
 	KeyType string `json:"keyType"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	// Codes Single-use codes. Each one stands in for an authenticator app code once.
+	Codes []string `json:"codes"`
+}
+
 // RecoveryReport defines model for RecoveryReport.
 type RecoveryReport = proto.RecoveryReport
 
 // ReinstallRequest defines model for ReinstallRequest.
 type ReinstallRequest struct {
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// KeepLogin Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+	KeepLogin *bool `json:"keepLogin,omitempty"`
+
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login *Login `json:"login,omitempty"`
 }
 
@@ -2296,22 +2545,27 @@ type Server struct {
 	Enrollment ServerEnrollment  `json:"enrollment"`
 
 	// Exposure Hourly summary of public listeners and a few SSH and sudo flags. Null until the first collection. User lists and login addresses are not stored.
-	Exposure       *Exposure `json:"exposure,omitempty"`
-	GroupId        *int64    `json:"groupId,omitempty"`
-	GroupName      *string   `json:"groupName,omitempty"`
-	HasStoredLogin bool      `json:"hasStoredLogin"`
+	Exposure  *Exposure `json:"exposure,omitempty"`
+	GroupId   *int64    `json:"groupId,omitempty"`
+	GroupName *string   `json:"groupName,omitempty"`
+
+	// HasStoredLogin A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares.
+	HasStoredLogin bool `json:"hasStoredLogin"`
 
 	// HelperCheckedAt When the helper last said which actions it has. Null when it was never asked.
 	HelperCheckedAt *time.Time `json:"helperCheckedAt,omitempty"`
 
 	// HelperMissing Helper actions this control plane has that the installed helper does not. Reinstall the helper to add them. Empty when it has every action; actions a helper never reported are judged by the actions helpers had before they reported a list.
-	HelperMissing      *[]string      `json:"helperMissing,omitempty"`
-	HelperVersion      string         `json:"helperVersion"`
-	Host               string         `json:"host"`
-	HostKeyFingerprint string         `json:"hostKeyFingerprint"`
-	HostKeyMismatch    bool           `json:"hostKeyMismatch"`
-	HostsControlPlane  bool           `json:"hostsControlPlane"`
-	Id                 int64          `json:"id"`
+	HelperMissing      *[]string `json:"helperMissing,omitempty"`
+	HelperVersion      string    `json:"helperVersion"`
+	Host               string    `json:"host"`
+	HostKeyFingerprint string    `json:"hostKeyFingerprint"`
+	HostKeyMismatch    bool      `json:"hostKeyMismatch"`
+	HostsControlPlane  bool      `json:"hostsControlPlane"`
+	Id                 int64     `json:"id"`
+
+	// KeptLoginExpiresAt When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+	KeptLoginExpiresAt *time.Time     `json:"keptLoginExpiresAt,omitempty"`
 	LastError          string         `json:"lastError"`
 	LastSeenAt         *time.Time     `json:"lastSeenAt,omitempty"`
 	Metrics            *ServerMetrics `json:"metrics,omitempty"`
@@ -2387,6 +2641,11 @@ type ServiceList struct {
 
 // ServiceUnit defines model for ServiceUnit.
 type ServiceUnit = proto.Service
+
+// SetMcpWritesRequest defines model for SetMcpWritesRequest.
+type SetMcpWritesRequest struct {
+	Allow bool `json:"allow"`
+}
 
 // ShareAccess defines model for ShareAccess.
 type ShareAccess string
@@ -2492,7 +2751,10 @@ type Token struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	Id         int64      `json:"id"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	Name       string     `json:"name"`
+
+	// Mcp Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared.
+	Mcp  bool   `json:"mcp"`
+	Name string `json:"name"`
 
 	// Prefix The first characters of the secret, to recognise it.
 	Prefix    string     `json:"prefix"`
@@ -2503,6 +2765,40 @@ type Token struct {
 // TokenList defines model for TokenList.
 type TokenList struct {
 	Items []Token `json:"items"`
+}
+
+// TwoFactorCode defines model for TwoFactorCode.
+type TwoFactorCode struct {
+	// Code A 6-digit code from the authenticator app, or a recovery code where the operation accepts one.
+	Code string `json:"code"`
+}
+
+// TwoFactorSetup defines model for TwoFactorSetup.
+type TwoFactorSetup struct {
+	// Secret The secret in base32, for typing into an authenticator app.
+	Secret string `json:"secret"`
+
+	// Uri otpauth:// link with the secret, for a QR code.
+	Uri string `json:"uri"`
+}
+
+// TwoFactorStatus defines model for TwoFactorStatus.
+type TwoFactorStatus struct {
+	Enabled   bool       `json:"enabled"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+
+	// Pending A secret was made and not confirmed yet. Sign-in does not ask for a code.
+	Pending           bool `json:"pending"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+}
+
+// UpdateAuditSinkRequest defines model for UpdateAuditSinkRequest.
+type UpdateAuditSinkRequest struct {
+	Enabled *bool   `json:"enabled,omitempty"`
+	Name    *string `json:"name,omitempty"`
+
+	// RotateSecret webhook: replace the signing secret. The new one is returned once.
+	RotateSecret *bool `json:"rotateSecret,omitempty"`
 }
 
 // UpdateChannelRequest defines model for UpdateChannelRequest.
@@ -2556,7 +2852,7 @@ type UpdatePolicy struct {
 	MaxFailures int              `json:"maxFailures"`
 	Mode        UpdatePolicyMode `json:"mode"`
 
-	// PlanRequired An interactive update or cleanup must be an approved plan. A schedule still runs.
+	// PlanRequired Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off.
 	PlanRequired bool `json:"planRequired"`
 
 	// RebootIfRequired Reboot each server after its update when the server asks for it. Never the control plane host.
@@ -2613,6 +2909,9 @@ type VulnExceptionInput struct {
 
 // AgentToken defines model for AgentToken.
 type AgentToken = string
+
+// AuditSinkId defines model for AuditSinkId.
+type AuditSinkId = int64
 
 // ChannelId defines model for ChannelId.
 type ChannelId = int64
@@ -2801,6 +3100,12 @@ type SetRoutingJSONRequestBody = Routing
 // UpdateAlertRuleJSONRequestBody defines body for UpdateAlertRule for application/json ContentType.
 type UpdateAlertRuleJSONRequestBody = AlertRuleInput
 
+// CreateAuditSinkJSONRequestBody defines body for CreateAuditSink for application/json ContentType.
+type CreateAuditSinkJSONRequestBody = CreateAuditSinkRequest
+
+// UpdateAuditSinkJSONRequestBody defines body for UpdateAuditSink for application/json ContentType.
+type UpdateAuditSinkJSONRequestBody = UpdateAuditSinkRequest
+
 // AddCertJSONRequestBody defines body for AddCert for application/json ContentType.
 type AddCertJSONRequestBody = AddCertRequest
 
@@ -2840,6 +3145,12 @@ type AssignIncidentJSONRequestBody AssignIncidentJSONBody
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
 
+// AcceptInviteTokenJSONRequestBody defines body for AcceptInviteToken for application/json ContentType.
+type AcceptInviteTokenJSONRequestBody = LinkTokenRequest
+
+// PreviewInviteJSONRequestBody defines body for PreviewInvite for application/json ContentType.
+type PreviewInviteJSONRequestBody = LinkTokenRequest
+
 // LabelKeyJSONRequestBody defines body for LabelKey for application/json ContentType.
 type LabelKeyJSONRequestBody = KeyLabelRequest
 
@@ -2849,11 +3160,23 @@ type CreateMaintenanceJSONRequestBody = MaintenanceRequest
 // SwitchAccountJSONRequestBody defines body for SwitchAccount for application/json ContentType.
 type SwitchAccountJSONRequestBody = SwitchAccountRequest
 
+// ConfirmTwoFactorJSONRequestBody defines body for ConfirmTwoFactor for application/json ContentType.
+type ConfirmTwoFactorJSONRequestBody = TwoFactorCode
+
+// DisableTwoFactorJSONRequestBody defines body for DisableTwoFactor for application/json ContentType.
+type DisableTwoFactorJSONRequestBody = TwoFactorCode
+
+// RegenerateRecoveryCodesJSONRequestBody defines body for RegenerateRecoveryCodes for application/json ContentType.
+type RegenerateRecoveryCodesJSONRequestBody = TwoFactorCode
+
 // UpdateOrganizationJSONRequestBody defines body for UpdateOrganization for application/json ContentType.
 type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 
 // CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
 type CreateInviteJSONRequestBody = CreateInviteRequest
+
+// SetMcpWritesJSONRequestBody defines body for SetMcpWrites for application/json ContentType.
+type SetMcpWritesJSONRequestBody = SetMcpWritesRequest
 
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = UpdateMemberRequest
@@ -2863,6 +3186,9 @@ type CreateTeamJSONRequestBody = TeamInput
 
 // UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
 type UpdateTeamJSONRequestBody = TeamInput
+
+// SetOrganizationTwoFactorJSONRequestBody defines body for SetOrganizationTwoFactor for application/json ContentType.
+type SetOrganizationTwoFactorJSONRequestBody = OrganizationTwoFactorRequest
 
 // CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
 type CreateOrganizationJSONRequestBody = OrganizationInput
@@ -2924,7 +3250,18 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// FinishKeyRotationJSONRequestBody defines body for FinishKeyRotation for application/json ContentType.
+type FinishKeyRotationJSONRequestBody = KeyRotationFinish
+
+// AcceptShareLinkTokenJSONRequestBody defines body for AcceptShareLinkToken for application/json ContentType.
+type AcceptShareLinkTokenJSONRequestBody = AcceptShareTokenRequest
+
+// PreviewShareLinkJSONRequestBody defines body for PreviewShareLink for application/json ContentType.
+type PreviewShareLinkJSONRequestBody = LinkTokenRequest
+
 // AcceptShareLinkJSONRequestBody defines body for AcceptShareLink for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type AcceptShareLinkJSONRequestBody = AcceptShareRequest
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
@@ -2935,6 +3272,9 @@ type ServerInterface interface {
 	// ListActivity Audit log of the account, newest first (admins)
 	// (GET /activity)
 	ListActivity(w http.ResponseWriter, r *http.Request, params ListActivityParams)
+	// VerifyActivity Check the account's audit hash chain (owners)
+	// (GET /activity/verify)
+	VerifyActivity(w http.ResponseWriter, r *http.Request)
 	// CreateAgentServer Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	// (POST /agent-servers)
 	CreateAgentServer(w http.ResponseWriter, r *http.Request)
@@ -2959,6 +3299,18 @@ type ServerInterface interface {
 	// UpdateAlertRule Change one alert rule
 	// (PUT /alerts/rules/{kind})
 	UpdateAlertRule(w http.ResponseWriter, r *http.Request, kind string)
+	// ListAuditSinks Audit export destinations of the account (owners)
+	// (GET /audit-sinks)
+	ListAuditSinks(w http.ResponseWriter, r *http.Request)
+	// CreateAuditSink Add an audit export destination (owners)
+	// (POST /audit-sinks)
+	CreateAuditSink(w http.ResponseWriter, r *http.Request)
+	// DeleteAuditSink Delete an audit export destination (owners)
+	// (DELETE /audit-sinks/{sinkId})
+	DeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId)
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	// (PATCH /audit-sinks/{sinkId})
+	UpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId)
 	// GetAuthConfig How users sign in to this install
 	// (GET /auth/config)
 	GetAuthConfig(w http.ResponseWriter, r *http.Request)
@@ -3061,11 +3413,21 @@ type ServerInterface interface {
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(w http.ResponseWriter, r *http.Request, incidentId IncidentId)
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	// (POST /invites/accept)
+	AcceptInviteToken(w http.ResponseWriter, r *http.Request)
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	// (POST /invites/preview)
+	PreviewInvite(w http.ResponseWriter, r *http.Request)
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	// (GET /invites/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(w http.ResponseWriter, r *http.Request, token LinkToken)
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	// (POST /invites/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(w http.ResponseWriter, r *http.Request, token LinkToken)
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
 	// (GET /keys)
@@ -3088,6 +3450,21 @@ type ServerInterface interface {
 	// SwitchAccount Change the account this browser session works in
 	// (PUT /me/account)
 	SwitchAccount(w http.ResponseWriter, r *http.Request)
+	// GetTwoFactor Your two-factor sign-in status
+	// (GET /me/two-factor)
+	GetTwoFactor(w http.ResponseWriter, r *http.Request)
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/confirm)
+	ConfirmTwoFactor(w http.ResponseWriter, r *http.Request)
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/disable)
+	DisableTwoFactor(w http.ResponseWriter, r *http.Request)
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/recovery-codes)
+	RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/setup)
+	StartTwoFactor(w http.ResponseWriter, r *http.Request)
 	// Offboarding Keys with this name from the files a current helper has read
 	// (GET /offboarding)
 	Offboarding(w http.ResponseWriter, r *http.Request, params OffboardingParams)
@@ -3109,6 +3486,9 @@ type ServerInterface interface {
 	// RevokeInvite Revoke a pending invite
 	// (DELETE /org/invites/{inviteId})
 	RevokeInvite(w http.ResponseWriter, r *http.Request, inviteId int64)
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	// (PUT /org/mcp-writes)
+	SetMcpWrites(w http.ResponseWriter, r *http.Request)
 	// ListMembers Members of the current account
 	// (GET /org/members)
 	ListMembers(w http.ResponseWriter, r *http.Request)
@@ -3136,6 +3516,9 @@ type ServerInterface interface {
 	// AddTeamMember Add a member of the organization to a team (owners and admins)
 	// (PUT /org/teams/{teamId}/members/{userId})
 	AddTeamMember(w http.ResponseWriter, r *http.Request, teamId TeamId, userId UserId)
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	// (PUT /org/two-factor)
+	SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request)
 	// CreateOrganization Create an organization; the caller becomes its owner (browser sessions only)
 	// (POST /orgs)
 	CreateOrganization(w http.ResponseWriter, r *http.Request)
@@ -3229,6 +3612,9 @@ type ServerInterface interface {
 	// GetServerJobs Cron entries and systemd timers
 	// (GET /servers/{serverId}/jobs)
 	GetServerJobs(w http.ResponseWriter, r *http.Request, serverId ServerId)
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	// (DELETE /servers/{serverId}/kept-login)
+	DeleteKeptLogin(w http.ResponseWriter, r *http.Request, serverId ServerId)
 	// ApproveKeyBaseline Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	// (POST /servers/{serverId}/key-baseline)
 	ApproveKeyBaseline(w http.ResponseWriter, r *http.Request, serverId ServerId)
@@ -3292,14 +3678,33 @@ type ServerInterface interface {
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(w http.ResponseWriter, r *http.Request)
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	// (GET /settings/ssh-key/rotation)
+	GetKeyRotation(w http.ResponseWriter, r *http.Request)
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation)
+	StartKeyRotation(w http.ResponseWriter, r *http.Request)
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation/finish)
+	FinishKeyRotation(w http.ResponseWriter, r *http.Request)
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(w http.ResponseWriter, r *http.Request, linkId int64)
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	// (POST /shares/accept)
+	AcceptShareLinkToken(w http.ResponseWriter, r *http.Request)
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	// (POST /shares/preview)
+	PreviewShareLink(w http.ResponseWriter, r *http.Request)
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	// (GET /shares/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(w http.ResponseWriter, r *http.Request, token LinkToken)
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	// (POST /shares/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(w http.ResponseWriter, r *http.Request, token LinkToken)
 	// ListTokens Your API tokens in this account (browser sessions only)
 	// (GET /tokens)
@@ -3345,6 +3750,20 @@ func (siw *ServerInterfaceWrapper) ListActivity(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyActivity operation middleware
+func (siw *ServerInterfaceWrapper) VerifyActivity(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyActivity(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3563,6 +3982,86 @@ func (siw *ServerInterfaceWrapper) UpdateAlertRule(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAlertRule(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditSinks operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditSinks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditSinks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) CreateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAuditSink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sinkId" -------------
+	var sinkId AuditSinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sinkId", r.PathValue("sinkId"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sinkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAuditSink(w, r, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sinkId" -------------
+	var sinkId AuditSinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sinkId", r.PathValue("sinkId"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sinkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAuditSink(w, r, sinkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4314,6 +4813,34 @@ func (siw *ServerInterfaceWrapper) SnoozeIncident(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptInviteToken operation middleware
+func (siw *ServerInterfaceWrapper) AcceptInviteToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptInviteToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewInvite operation middleware
+func (siw *ServerInterfaceWrapper) PreviewInvite(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewInvite(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetInvite operation middleware
 func (siw *ServerInterfaceWrapper) GetInvite(w http.ResponseWriter, r *http.Request) {
 
@@ -4476,6 +5003,76 @@ func (siw *ServerInterfaceWrapper) SwitchAccount(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegenerateRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Offboarding operation middleware
 func (siw *ServerInterfaceWrapper) Offboarding(w http.ResponseWriter, r *http.Request) {
 
@@ -4615,6 +5212,20 @@ func (siw *ServerInterfaceWrapper) RevokeInvite(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeInvite(w, r, inviteId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMcpWrites operation middleware
+func (siw *ServerInterfaceWrapper) SetMcpWrites(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMcpWrites(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4831,6 +5442,20 @@ func (siw *ServerInterfaceWrapper) AddTeamMember(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AddTeamMember(w, r, teamId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetOrganizationTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetOrganizationTwoFactor(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5655,6 +6280,32 @@ func (siw *ServerInterfaceWrapper) GetServerJobs(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteKeptLogin operation middleware
+func (siw *ServerInterfaceWrapper) DeleteKeptLogin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "serverId" -------------
+	var serverId ServerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serverId", r.PathValue("serverId"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serverId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteKeptLogin(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ApproveKeyBaseline operation middleware
 func (siw *ServerInterfaceWrapper) ApproveKeyBaseline(w http.ResponseWriter, r *http.Request) {
 
@@ -6337,6 +6988,48 @@ func (siw *ServerInterfaceWrapper) GetSSHKey(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) GetKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) StartKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishKeyRotation operation middleware
+func (siw *ServerInterfaceWrapper) FinishKeyRotation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishKeyRotation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RevokeShareLink operation middleware
 func (siw *ServerInterfaceWrapper) RevokeShareLink(w http.ResponseWriter, r *http.Request) {
 
@@ -6354,6 +7047,34 @@ func (siw *ServerInterfaceWrapper) RevokeShareLink(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeShareLink(w, r, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptShareLinkToken operation middleware
+func (siw *ServerInterfaceWrapper) AcceptShareLinkToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptShareLinkToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewShareLink operation middleware
+func (siw *ServerInterfaceWrapper) PreviewShareLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewShareLink(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6592,10 +7313,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/config", wrapper.GetAuthConfig)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/account", wrapper.SwitchAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/two-factor", wrapper.GetTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/setup", wrapper.StartTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/confirm", wrapper.ConfirmTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/disable", wrapper.DisableTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/two-factor/recovery-codes", wrapper.RegenerateRecoveryCodes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orgs", wrapper.CreateOrganization)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org", wrapper.DeleteOrganization)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org", wrapper.GetOrganization)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org", wrapper.UpdateOrganization)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/org/two-factor", wrapper.SetOrganizationTwoFactor)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/org/mcp-writes", wrapper.SetMcpWrites)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org/members/{userId}", wrapper.RemoveMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org/members/{userId}", wrapper.UpdateMember)
@@ -6608,6 +7336,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org/invites", wrapper.ListInvites)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/org/invites", wrapper.CreateInvite)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org/invites/{inviteId}", wrapper.RevokeInvite)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/preview", wrapper.PreviewInvite)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/accept", wrapper.AcceptInviteToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invites/{token}", wrapper.GetInvite)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/{token}/accept", wrapper.AcceptInvite)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/fleet/overview", wrapper.GetFleetOverview)
@@ -6620,6 +7350,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/enrollment", wrapper.RenewEnrollment)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/host-key", wrapper.AcceptHostKey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/helper", wrapper.ReinstallHelper)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/servers/{serverId}/kept-login", wrapper.DeleteKeptLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/metrics", wrapper.GetServerMetrics)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/updates/check", wrapper.CheckServerUpdates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/services", wrapper.ListServices)
@@ -6657,6 +7388,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/share-links/{linkId}", wrapper.RevokeShareLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/group-shares/{shareId}", wrapper.RemoveGroupShare)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/group-shares/{shareId}", wrapper.UpdateGroupShare)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/preview", wrapper.PreviewShareLink)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/accept", wrapper.AcceptShareLinkToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/shares/{token}", wrapper.GetShareLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares/{token}/accept", wrapper.AcceptShareLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs", wrapper.ListRuns)
@@ -6714,7 +7447,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens", wrapper.CreateToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{tokenId}", wrapper.RevokeToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity", wrapper.ListActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/verify", wrapper.VerifyActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-sinks", wrapper.ListAuditSinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/audit-sinks", wrapper.CreateAuditSink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/audit-sinks/{sinkId}", wrapper.DeleteAuditSink)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/audit-sinks/{sinkId}", wrapper.UpdateAuditSink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key", wrapper.GetSSHKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings/ssh-key/rotation", wrapper.GetKeyRotation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/settings/ssh-key/rotation", wrapper.StartKeyRotation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/settings/ssh-key/rotation/finish", wrapper.FinishKeyRotation)
 
 	return m
 }
@@ -6749,6 +7490,44 @@ type ListActivitydefaultJSONResponse struct {
 }
 
 func (response ListActivitydefaultJSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyActivityRequestObject struct {
+}
+
+type VerifyActivityResponseObject interface {
+	VisitVerifyActivityResponse(w http.ResponseWriter) error
+}
+
+type VerifyActivity200JSONResponse ActivityVerification
+
+func (response VerifyActivity200JSONResponse) VisitVerifyActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyActivitydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response VerifyActivitydefaultJSONResponse) VisitVerifyActivityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -7057,6 +7836,156 @@ type UpdateAlertRuledefaultJSONResponse struct {
 }
 
 func (response UpdateAlertRuledefaultJSONResponse) VisitUpdateAlertRuleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditSinksRequestObject struct {
+}
+
+type ListAuditSinksResponseObject interface {
+	VisitListAuditSinksResponse(w http.ResponseWriter) error
+}
+
+type ListAuditSinks200JSONResponse AuditSinkList
+
+func (response ListAuditSinks200JSONResponse) VisitListAuditSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditSinksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAuditSinksdefaultJSONResponse) VisitListAuditSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAuditSinkRequestObject struct {
+	Body *CreateAuditSinkJSONRequestBody
+}
+
+type CreateAuditSinkResponseObject interface {
+	VisitCreateAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type CreateAuditSink201JSONResponse AuditSinkResult
+
+func (response CreateAuditSink201JSONResponse) VisitCreateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateAuditSinkdefaultJSONResponse) VisitCreateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAuditSinkRequestObject struct {
+	SinkId AuditSinkId `json:"sinkId"`
+}
+
+type DeleteAuditSinkResponseObject interface {
+	VisitDeleteAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type DeleteAuditSink204Response struct {
+}
+
+func (response DeleteAuditSink204Response) VisitDeleteAuditSinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteAuditSinkdefaultJSONResponse) VisitDeleteAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuditSinkRequestObject struct {
+	SinkId AuditSinkId `json:"sinkId"`
+	Body   *UpdateAuditSinkJSONRequestBody
+}
+
+type UpdateAuditSinkResponseObject interface {
+	VisitUpdateAuditSinkResponse(w http.ResponseWriter) error
+}
+
+type UpdateAuditSink200JSONResponse AuditSinkResult
+
+func (response UpdateAuditSink200JSONResponse) VisitUpdateAuditSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuditSinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateAuditSinkdefaultJSONResponse) VisitUpdateAuditSinkResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -8352,6 +9281,84 @@ func (response SnoozeIncidentdefaultJSONResponse) VisitSnoozeIncidentResponse(w 
 	return err
 }
 
+type AcceptInviteTokenRequestObject struct {
+	Body *AcceptInviteTokenJSONRequestBody
+}
+
+type AcceptInviteTokenResponseObject interface {
+	VisitAcceptInviteTokenResponse(w http.ResponseWriter) error
+}
+
+type AcceptInviteToken200JSONResponse AccountMembership
+
+func (response AcceptInviteToken200JSONResponse) VisitAcceptInviteTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInviteTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AcceptInviteTokendefaultJSONResponse) VisitAcceptInviteTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewInviteRequestObject struct {
+	Body *PreviewInviteJSONRequestBody
+}
+
+type PreviewInviteResponseObject interface {
+	VisitPreviewInviteResponse(w http.ResponseWriter) error
+}
+
+type PreviewInvite200JSONResponse InvitePreview
+
+func (response PreviewInvite200JSONResponse) VisitPreviewInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewInvitedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewInvitedefaultJSONResponse) VisitPreviewInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetInviteRequestObject struct {
 	Token LinkToken `json:"token"`
 }
@@ -8688,6 +9695,193 @@ func (response SwitchAccountdefaultJSONResponse) VisitSwitchAccountResponse(w ht
 	return err
 }
 
+type GetTwoFactorRequestObject struct {
+}
+
+type GetTwoFactorResponseObject interface {
+	VisitGetTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type GetTwoFactor200JSONResponse TwoFactorStatus
+
+func (response GetTwoFactor200JSONResponse) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTwoFactordefaultJSONResponse) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmTwoFactorRequestObject struct {
+	Body *ConfirmTwoFactorJSONRequestBody
+}
+
+type ConfirmTwoFactorResponseObject interface {
+	VisitConfirmTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type ConfirmTwoFactor200JSONResponse RecoveryCodes
+
+func (response ConfirmTwoFactor200JSONResponse) VisitConfirmTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ConfirmTwoFactordefaultJSONResponse) VisitConfirmTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableTwoFactorRequestObject struct {
+	Body *DisableTwoFactorJSONRequestBody
+}
+
+type DisableTwoFactorResponseObject interface {
+	VisitDisableTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type DisableTwoFactor204Response struct {
+}
+
+func (response DisableTwoFactor204Response) VisitDisableTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DisableTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DisableTwoFactordefaultJSONResponse) VisitDisableTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesRequestObject struct {
+	Body *RegenerateRecoveryCodesJSONRequestBody
+}
+
+type RegenerateRecoveryCodesResponseObject interface {
+	VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error
+}
+
+type RegenerateRecoveryCodes200JSONResponse RecoveryCodes
+
+func (response RegenerateRecoveryCodes200JSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RegenerateRecoveryCodesdefaultJSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTwoFactorRequestObject struct {
+}
+
+type StartTwoFactorResponseObject interface {
+	VisitStartTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type StartTwoFactor201JSONResponse TwoFactorSetup
+
+func (response StartTwoFactor201JSONResponse) VisitStartTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartTwoFactordefaultJSONResponse) VisitStartTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OffboardingRequestObject struct {
 	Params OffboardingParams
 }
@@ -8936,6 +10130,45 @@ type RevokeInvitedefaultJSONResponse struct {
 }
 
 func (response RevokeInvitedefaultJSONResponse) VisitRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMcpWritesRequestObject struct {
+	Body *SetMcpWritesJSONRequestBody
+}
+
+type SetMcpWritesResponseObject interface {
+	VisitSetMcpWritesResponse(w http.ResponseWriter) error
+}
+
+type SetMcpWrites200JSONResponse Organization
+
+func (response SetMcpWrites200JSONResponse) VisitSetMcpWritesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMcpWritesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetMcpWritesdefaultJSONResponse) VisitSetMcpWritesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -9271,6 +10504,45 @@ type AddTeamMemberdefaultJSONResponse struct {
 }
 
 func (response AddTeamMemberdefaultJSONResponse) VisitAddTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetOrganizationTwoFactorRequestObject struct {
+	Body *SetOrganizationTwoFactorJSONRequestBody
+}
+
+type SetOrganizationTwoFactorResponseObject interface {
+	VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type SetOrganizationTwoFactor200JSONResponse Organization
+
+func (response SetOrganizationTwoFactor200JSONResponse) VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetOrganizationTwoFactordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetOrganizationTwoFactordefaultJSONResponse) VisitSetOrganizationTwoFactorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -10483,6 +11755,39 @@ func (response GetServerJobsdefaultJSONResponse) VisitGetServerJobsResponse(w ht
 	return err
 }
 
+type DeleteKeptLoginRequestObject struct {
+	ServerId ServerId `json:"serverId"`
+}
+
+type DeleteKeptLoginResponseObject interface {
+	VisitDeleteKeptLoginResponse(w http.ResponseWriter) error
+}
+
+type DeleteKeptLogin204Response struct {
+}
+
+func (response DeleteKeptLogin204Response) VisitDeleteKeptLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteKeptLogindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteKeptLogindefaultJSONResponse) VisitDeleteKeptLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ApproveKeyBaselineRequestObject struct {
 	ServerId ServerId `json:"serverId"`
 	Body     *ApproveKeyBaselineJSONRequestBody
@@ -11286,6 +12591,121 @@ func (response GetSSHKeydefaultJSONResponse) VisitGetSSHKeyResponse(w http.Respo
 	return err
 }
 
+type GetKeyRotationRequestObject struct {
+}
+
+type GetKeyRotationResponseObject interface {
+	VisitGetKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type GetKeyRotation200JSONResponse KeyRotation
+
+func (response GetKeyRotation200JSONResponse) VisitGetKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetKeyRotationdefaultJSONResponse) VisitGetKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartKeyRotationRequestObject struct {
+}
+
+type StartKeyRotationResponseObject interface {
+	VisitStartKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type StartKeyRotation202JSONResponse KeyRotation
+
+func (response StartKeyRotation202JSONResponse) VisitStartKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartKeyRotationdefaultJSONResponse) VisitStartKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishKeyRotationRequestObject struct {
+	Body *FinishKeyRotationJSONRequestBody
+}
+
+type FinishKeyRotationResponseObject interface {
+	VisitFinishKeyRotationResponse(w http.ResponseWriter) error
+}
+
+type FinishKeyRotation200JSONResponse KeyRotation
+
+func (response FinishKeyRotation200JSONResponse) VisitFinishKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishKeyRotationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response FinishKeyRotationdefaultJSONResponse) VisitFinishKeyRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeShareLinkRequestObject struct {
 	LinkId int64 `json:"linkId"`
 }
@@ -11308,6 +12728,84 @@ type RevokeShareLinkdefaultJSONResponse struct {
 }
 
 func (response RevokeShareLinkdefaultJSONResponse) VisitRevokeShareLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptShareLinkTokenRequestObject struct {
+	Body *AcceptShareLinkTokenJSONRequestBody
+}
+
+type AcceptShareLinkTokenResponseObject interface {
+	VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error
+}
+
+type AcceptShareLinkToken200JSONResponse GroupShare
+
+func (response AcceptShareLinkToken200JSONResponse) VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptShareLinkTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AcceptShareLinkTokendefaultJSONResponse) VisitAcceptShareLinkTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewShareLinkRequestObject struct {
+	Body *PreviewShareLinkJSONRequestBody
+}
+
+type PreviewShareLinkResponseObject interface {
+	VisitPreviewShareLinkResponse(w http.ResponseWriter) error
+}
+
+type PreviewShareLink200JSONResponse SharePreview
+
+func (response PreviewShareLink200JSONResponse) VisitPreviewShareLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewShareLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewShareLinkdefaultJSONResponse) VisitPreviewShareLinkResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -11513,6 +13011,9 @@ type StrictServerInterface interface {
 	// ListActivity Audit log of the account, newest first (admins)
 	// (GET /activity)
 	ListActivity(ctx context.Context, request ListActivityRequestObject) (ListActivityResponseObject, error)
+	// VerifyActivity Check the account's audit hash chain (owners)
+	// (GET /activity/verify)
+	VerifyActivity(ctx context.Context, request VerifyActivityRequestObject) (VerifyActivityResponseObject, error)
 	// CreateAgentServer Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	// (POST /agent-servers)
 	CreateAgentServer(ctx context.Context, request CreateAgentServerRequestObject) (CreateAgentServerResponseObject, error)
@@ -11537,6 +13038,18 @@ type StrictServerInterface interface {
 	// UpdateAlertRule Change one alert rule
 	// (PUT /alerts/rules/{kind})
 	UpdateAlertRule(ctx context.Context, request UpdateAlertRuleRequestObject) (UpdateAlertRuleResponseObject, error)
+	// ListAuditSinks Audit export destinations of the account (owners)
+	// (GET /audit-sinks)
+	ListAuditSinks(ctx context.Context, request ListAuditSinksRequestObject) (ListAuditSinksResponseObject, error)
+	// CreateAuditSink Add an audit export destination (owners)
+	// (POST /audit-sinks)
+	CreateAuditSink(ctx context.Context, request CreateAuditSinkRequestObject) (CreateAuditSinkResponseObject, error)
+	// DeleteAuditSink Delete an audit export destination (owners)
+	// (DELETE /audit-sinks/{sinkId})
+	DeleteAuditSink(ctx context.Context, request DeleteAuditSinkRequestObject) (DeleteAuditSinkResponseObject, error)
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	// (PATCH /audit-sinks/{sinkId})
+	UpdateAuditSink(ctx context.Context, request UpdateAuditSinkRequestObject) (UpdateAuditSinkResponseObject, error)
 	// GetAuthConfig How users sign in to this install
 	// (GET /auth/config)
 	GetAuthConfig(ctx context.Context, request GetAuthConfigRequestObject) (GetAuthConfigResponseObject, error)
@@ -11639,11 +13152,21 @@ type StrictServerInterface interface {
 	// SnoozeIncident Hide a notice until a time within 7 days. A new occurrence ends the snooze. A host key change cannot be snoozed.
 	// (POST /incidents/{incidentId}/snooze)
 	SnoozeIncident(ctx context.Context, request SnoozeIncidentRequestObject) (SnoozeIncidentResponseObject, error)
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	// (POST /invites/accept)
+	AcceptInviteToken(ctx context.Context, request AcceptInviteTokenRequestObject) (AcceptInviteTokenResponseObject, error)
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	// (POST /invites/preview)
+	PreviewInvite(ctx context.Context, request PreviewInviteRequestObject) (PreviewInviteResponseObject, error)
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	// (GET /invites/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(ctx context.Context, request GetInviteRequestObject) (GetInviteResponseObject, error)
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	// (POST /invites/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error)
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
 	// (GET /keys)
@@ -11666,6 +13189,21 @@ type StrictServerInterface interface {
 	// SwitchAccount Change the account this browser session works in
 	// (PUT /me/account)
 	SwitchAccount(ctx context.Context, request SwitchAccountRequestObject) (SwitchAccountResponseObject, error)
+	// GetTwoFactor Your two-factor sign-in status
+	// (GET /me/two-factor)
+	GetTwoFactor(ctx context.Context, request GetTwoFactorRequestObject) (GetTwoFactorResponseObject, error)
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/confirm)
+	ConfirmTwoFactor(ctx context.Context, request ConfirmTwoFactorRequestObject) (ConfirmTwoFactorResponseObject, error)
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/disable)
+	DisableTwoFactor(ctx context.Context, request DisableTwoFactorRequestObject) (DisableTwoFactorResponseObject, error)
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/recovery-codes)
+	RegenerateRecoveryCodes(ctx context.Context, request RegenerateRecoveryCodesRequestObject) (RegenerateRecoveryCodesResponseObject, error)
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	// (POST /me/two-factor/setup)
+	StartTwoFactor(ctx context.Context, request StartTwoFactorRequestObject) (StartTwoFactorResponseObject, error)
 	// Offboarding Keys with this name from the files a current helper has read
 	// (GET /offboarding)
 	Offboarding(ctx context.Context, request OffboardingRequestObject) (OffboardingResponseObject, error)
@@ -11687,6 +13225,9 @@ type StrictServerInterface interface {
 	// RevokeInvite Revoke a pending invite
 	// (DELETE /org/invites/{inviteId})
 	RevokeInvite(ctx context.Context, request RevokeInviteRequestObject) (RevokeInviteResponseObject, error)
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	// (PUT /org/mcp-writes)
+	SetMcpWrites(ctx context.Context, request SetMcpWritesRequestObject) (SetMcpWritesResponseObject, error)
 	// ListMembers Members of the current account
 	// (GET /org/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
@@ -11714,6 +13255,9 @@ type StrictServerInterface interface {
 	// AddTeamMember Add a member of the organization to a team (owners and admins)
 	// (PUT /org/teams/{teamId}/members/{userId})
 	AddTeamMember(ctx context.Context, request AddTeamMemberRequestObject) (AddTeamMemberResponseObject, error)
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	// (PUT /org/two-factor)
+	SetOrganizationTwoFactor(ctx context.Context, request SetOrganizationTwoFactorRequestObject) (SetOrganizationTwoFactorResponseObject, error)
 	// CreateOrganization Create an organization; the caller becomes its owner (browser sessions only)
 	// (POST /orgs)
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequestObject) (CreateOrganizationResponseObject, error)
@@ -11807,6 +13351,9 @@ type StrictServerInterface interface {
 	// GetServerJobs Cron entries and systemd timers
 	// (GET /servers/{serverId}/jobs)
 	GetServerJobs(ctx context.Context, request GetServerJobsRequestObject) (GetServerJobsResponseObject, error)
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	// (DELETE /servers/{serverId}/kept-login)
+	DeleteKeptLogin(ctx context.Context, request DeleteKeptLoginRequestObject) (DeleteKeptLoginResponseObject, error)
 	// ApproveKeyBaseline Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	// (POST /servers/{serverId}/key-baseline)
 	ApproveKeyBaseline(ctx context.Context, request ApproveKeyBaselineRequestObject) (ApproveKeyBaselineResponseObject, error)
@@ -11870,14 +13417,33 @@ type StrictServerInterface interface {
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(ctx context.Context, request GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error)
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	// (GET /settings/ssh-key/rotation)
+	GetKeyRotation(ctx context.Context, request GetKeyRotationRequestObject) (GetKeyRotationResponseObject, error)
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation)
+	StartKeyRotation(ctx context.Context, request StartKeyRotationRequestObject) (StartKeyRotationResponseObject, error)
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	// (POST /settings/ssh-key/rotation/finish)
+	FinishKeyRotation(ctx context.Context, request FinishKeyRotationRequestObject) (FinishKeyRotationResponseObject, error)
 	// RevokeShareLink Revoke a pending share link
 	// (DELETE /share-links/{linkId})
 	RevokeShareLink(ctx context.Context, request RevokeShareLinkRequestObject) (RevokeShareLinkResponseObject, error)
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	// (POST /shares/accept)
+	AcceptShareLinkToken(ctx context.Context, request AcceptShareLinkTokenRequestObject) (AcceptShareLinkTokenResponseObject, error)
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	// (POST /shares/preview)
+	PreviewShareLink(ctx context.Context, request PreviewShareLinkRequestObject) (PreviewShareLinkResponseObject, error)
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	// (GET /shares/{token})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(ctx context.Context, request GetShareLinkRequestObject) (GetShareLinkResponseObject, error)
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	// (POST /shares/{token}/accept)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(ctx context.Context, request AcceptShareLinkRequestObject) (AcceptShareLinkResponseObject, error)
 	// ListTokens Your API tokens in this account (browser sessions only)
 	// (GET /tokens)
@@ -11948,6 +13514,30 @@ func (sh *strictHandler) ListActivity(w http.ResponseWriter, r *http.Request, pa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListActivityResponseObject); ok {
 		if err := validResponse.VisitListActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VerifyActivity operation middleware
+func (sh *strictHandler) VerifyActivity(w http.ResponseWriter, r *http.Request) {
+	var request VerifyActivityRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VerifyActivity(ctx, request.(VerifyActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VerifyActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VerifyActivityResponseObject); ok {
+		if err := validResponse.VisitVerifyActivityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -12176,6 +13766,120 @@ func (sh *strictHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateAlertRuleResponseObject); ok {
 		if err := validResponse.VisitUpdateAlertRuleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditSinks operation middleware
+func (sh *strictHandler) ListAuditSinks(w http.ResponseWriter, r *http.Request) {
+	var request ListAuditSinksRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAuditSinks(ctx, request.(ListAuditSinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditSinks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditSinksResponseObject); ok {
+		if err := validResponse.VisitListAuditSinksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAuditSink operation middleware
+func (sh *strictHandler) CreateAuditSink(w http.ResponseWriter, r *http.Request) {
+	var request CreateAuditSinkRequestObject
+
+	var body CreateAuditSinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAuditSink(ctx, request.(CreateAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAuditSinkResponseObject); ok {
+		if err := validResponse.VisitCreateAuditSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAuditSink operation middleware
+func (sh *strictHandler) DeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId) {
+	var request DeleteAuditSinkRequestObject
+
+	request.SinkId = sinkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAuditSink(ctx, request.(DeleteAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAuditSinkResponseObject); ok {
+		if err := validResponse.VisitDeleteAuditSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAuditSink operation middleware
+func (sh *strictHandler) UpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId AuditSinkId) {
+	var request UpdateAuditSinkRequestObject
+
+	request.SinkId = sinkId
+
+	var body UpdateAuditSinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateAuditSink(ctx, request.(UpdateAuditSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAuditSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAuditSinkResponseObject); ok {
+		if err := validResponse.VisitUpdateAuditSinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -13135,6 +14839,68 @@ func (sh *strictHandler) SnoozeIncident(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// AcceptInviteToken operation middleware
+func (sh *strictHandler) AcceptInviteToken(w http.ResponseWriter, r *http.Request) {
+	var request AcceptInviteTokenRequestObject
+
+	var body AcceptInviteTokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptInviteToken(ctx, request.(AcceptInviteTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptInviteToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptInviteTokenResponseObject); ok {
+		if err := validResponse.VisitAcceptInviteTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewInvite operation middleware
+func (sh *strictHandler) PreviewInvite(w http.ResponseWriter, r *http.Request) {
+	var request PreviewInviteRequestObject
+
+	var body PreviewInviteJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewInvite(ctx, request.(PreviewInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewInviteResponseObject); ok {
+		if err := validResponse.VisitPreviewInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetInvite operation middleware
 func (sh *strictHandler) GetInvite(w http.ResponseWriter, r *http.Request, token LinkToken) {
 	var request GetInviteRequestObject
@@ -13378,6 +15144,147 @@ func (sh *strictHandler) SwitchAccount(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetTwoFactor operation middleware
+func (sh *strictHandler) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request GetTwoFactorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTwoFactor(ctx, request.(GetTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTwoFactorResponseObject); ok {
+		if err := validResponse.VisitGetTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmTwoFactor operation middleware
+func (sh *strictHandler) ConfirmTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmTwoFactorRequestObject
+
+	var body ConfirmTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmTwoFactor(ctx, request.(ConfirmTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmTwoFactorResponseObject); ok {
+		if err := validResponse.VisitConfirmTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisableTwoFactor operation middleware
+func (sh *strictHandler) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request DisableTwoFactorRequestObject
+
+	var body DisableTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisableTwoFactor(ctx, request.(DisableTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisableTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisableTwoFactorResponseObject); ok {
+		if err := validResponse.VisitDisableTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (sh *strictHandler) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var request RegenerateRecoveryCodesRequestObject
+
+	var body RegenerateRecoveryCodesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RegenerateRecoveryCodes(ctx, request.(RegenerateRecoveryCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegenerateRecoveryCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegenerateRecoveryCodesResponseObject); ok {
+		if err := validResponse.VisitRegenerateRecoveryCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartTwoFactor operation middleware
+func (sh *strictHandler) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request StartTwoFactorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartTwoFactor(ctx, request.(StartTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartTwoFactorResponseObject); ok {
+		if err := validResponse.VisitStartTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Offboarding operation middleware
 func (sh *strictHandler) Offboarding(w http.ResponseWriter, r *http.Request, params OffboardingParams) {
 	var request OffboardingRequestObject
@@ -13559,6 +15466,37 @@ func (sh *strictHandler) RevokeInvite(w http.ResponseWriter, r *http.Request, in
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeInviteResponseObject); ok {
 		if err := validResponse.VisitRevokeInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMcpWrites operation middleware
+func (sh *strictHandler) SetMcpWrites(w http.ResponseWriter, r *http.Request) {
+	var request SetMcpWritesRequestObject
+
+	var body SetMcpWritesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetMcpWrites(ctx, request.(SetMcpWritesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMcpWrites")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMcpWritesResponseObject); ok {
+		if err := validResponse.VisitSetMcpWritesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -13810,6 +15748,37 @@ func (sh *strictHandler) AddTeamMember(w http.ResponseWriter, r *http.Request, t
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AddTeamMemberResponseObject); ok {
 		if err := validResponse.VisitAddTeamMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetOrganizationTwoFactor operation middleware
+func (sh *strictHandler) SetOrganizationTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request SetOrganizationTwoFactorRequestObject
+
+	var body SetOrganizationTwoFactorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetOrganizationTwoFactor(ctx, request.(SetOrganizationTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetOrganizationTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetOrganizationTwoFactorResponseObject); ok {
+		if err := validResponse.VisitSetOrganizationTwoFactorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14713,6 +16682,32 @@ func (sh *strictHandler) GetServerJobs(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
+// DeleteKeptLogin operation middleware
+func (sh *strictHandler) DeleteKeptLogin(w http.ResponseWriter, r *http.Request, serverId ServerId) {
+	var request DeleteKeptLoginRequestObject
+
+	request.ServerId = serverId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteKeptLogin(ctx, request.(DeleteKeptLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteKeptLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteKeptLoginResponseObject); ok {
+		if err := validResponse.VisitDeleteKeptLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ApproveKeyBaseline operation middleware
 func (sh *strictHandler) ApproveKeyBaseline(w http.ResponseWriter, r *http.Request, serverId ServerId) {
 	var request ApproveKeyBaselineRequestObject
@@ -15309,6 +17304,85 @@ func (sh *strictHandler) GetSSHKey(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetKeyRotation operation middleware
+func (sh *strictHandler) GetKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request GetKeyRotationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetKeyRotation(ctx, request.(GetKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKeyRotationResponseObject); ok {
+		if err := validResponse.VisitGetKeyRotationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartKeyRotation operation middleware
+func (sh *strictHandler) StartKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request StartKeyRotationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartKeyRotation(ctx, request.(StartKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartKeyRotationResponseObject); ok {
+		if err := validResponse.VisitStartKeyRotationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FinishKeyRotation operation middleware
+func (sh *strictHandler) FinishKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var request FinishKeyRotationRequestObject
+
+	var body FinishKeyRotationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FinishKeyRotation(ctx, request.(FinishKeyRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FinishKeyRotation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FinishKeyRotationResponseObject); ok {
+		if err := validResponse.VisitFinishKeyRotationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RevokeShareLink operation middleware
 func (sh *strictHandler) RevokeShareLink(w http.ResponseWriter, r *http.Request, linkId int64) {
 	var request RevokeShareLinkRequestObject
@@ -15328,6 +17402,68 @@ func (sh *strictHandler) RevokeShareLink(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeShareLinkResponseObject); ok {
 		if err := validResponse.VisitRevokeShareLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptShareLinkToken operation middleware
+func (sh *strictHandler) AcceptShareLinkToken(w http.ResponseWriter, r *http.Request) {
+	var request AcceptShareLinkTokenRequestObject
+
+	var body AcceptShareLinkTokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptShareLinkToken(ctx, request.(AcceptShareLinkTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptShareLinkToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptShareLinkTokenResponseObject); ok {
+		if err := validResponse.VisitAcceptShareLinkTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewShareLink operation middleware
+func (sh *strictHandler) PreviewShareLink(w http.ResponseWriter, r *http.Request) {
+	var request PreviewShareLinkRequestObject
+
+	var body PreviewShareLinkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewShareLink(ctx, request.(PreviewShareLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewShareLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewShareLinkResponseObject); ok {
+		if err := validResponse.VisitPreviewShareLinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

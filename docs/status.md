@@ -41,10 +41,10 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 
 ### Plans and approvals
 
-- A person, `esa plans`, or a token with `actions` and without `logs:read` can propose a typed update, cleanup, or measure plan. Only a person in the web app can approve it, for 30 minutes, and the Plans page shows every step, server, and package first.
+- A person, `esa plans`, or a token with `actions` and without `logs:read` can propose a typed update, cleanup, reboot, or measure plan. Only a person in the web app can approve it, for 30 minutes, and the Plans page shows every step, server, and package first.
 - A second execute returns the same run. Two executions at the same time also share that one run.
 - Approved plans record the run and its link to the plan in one transaction before starting maintenance. A run validation failure leaves the plan available for retry. Tests also cover simultaneous requests returning the same run.
-- A group can require a plan for every update and cleanup, scheduled ones included, and a token cannot turn that off or move a server out.
+- A group can require a plan for every update, cleanup, and reboot, scheduled ones included, and a token cannot turn that off or move a server out (`TestRebootWaitsForAPlan` covers reboots started by a person, a token, server ids, and the scheduler). A reboot through MCP is refused, also from an approved plan (`TestMCPCannotReboot`).
 - A plan freezes its servers and the recorded package list, and a change to either invalidates the approval. A plan can approve a chosen subset of the pending packages, wait for a person after its canaries, and be cancelled before it runs.
 - A group can require two distinct admins to approve each maintenance plan. It needs two admins before that policy can be enabled. The first approval starts the 30-minute expiry; a second does not extend it. Execution checks that the approvers are still admins. An admin token cannot approve or lower the requirement. Requirements are frozen on a plan and checked again against the group's current policy.
 - Approval rules are checked by tests in `approval_rules_test.go`. Turning off a plan or two-approver rule needs the organization admin role. A token cannot remove a blocking check, raise the batch size or failure limit of a plan group, or change a share's access. A run's options cannot drop a blocking check.
@@ -92,16 +92,23 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 ### Accounts, sign-in, and teams
 
 - API tokens with scopes, account isolation, and an audit log that marks web, API and MCP calls.
-- Account linking is checked by tests in `takeover_test.go`. A password planted for an address before its owner signs in with a provider is cleared, with its sessions and tokens, when the provider signs in. The "Add a password" email lets the mailbox owner choose the password. A reset also revokes API tokens.
+- The audit log is a hash chain per account. Owners can check it on the Activity page or with `GET /api/v1/activity/verify`, which finds edited rows, rows deleted from the middle, and missing newest rows (`audit_chain_test.go`). Someone with database write access can still rewrite the whole tail.
+- Owners can export the audit log, with hashes, to up to 5 signed HTTPS webhooks or syslog-over-TLS receivers. Delivery is at least once from a per-destination cursor, leased to one process at a time, with backoff (`audit_export_test.go`, `TestPostSignedSignsTimestampAndBody`, `TestSendSyslogOverTLS`).
+- Account linking is checked by tests in `takeover_test.go`. A password planted for an address before its owner signs in with a provider is cleared, with its sessions and tokens, when the provider signs in. The "Add a password" email lets the mailbox owner choose the password. With system mail on, sign-up stores no password and the person who opens the "Confirm your email" link chooses it (`TestConfirmLinkOpenerChoosesPassword`, `TestConfirmReplacesPasswordStoredBeforeTheChange`). A reset also revokes API tokens.
 - Sign-in attempts are counted before the password is checked, under a lock on the address, with at most 4 waiting per process (`TestSignInLimitHoldsUnderParallelGuesses`). A cleared planted password is recorded in the audit log and the owner can add one later (`TestOwnerCanAddPasswordAfterPlantedOneIsCleared`). Mailed links work once under a race (`TestAuthLinkIsUsedOnceUnderRace`).
 - Approving a baseline or an exception needs a person. A receiving team does not see the owner's people, notes or unshared server ids (`receiver_privacy_test.go`).
-- Optional system SMTP (`ESA_SMTP_*`) for password confirmation and reset. Messages are HTML, with a plain-text copy. A password account cannot sign in until it opens the link. Google sign-in does not, and the same verified email joins the existing account. Off unless the host is set. Sends are limited to 3 an hour per address and 10 an hour per client.
+- Optional system SMTP (`ESA_SMTP_*`) for password confirmation and reset. Messages are HTML, with a plain-text copy. A password account cannot sign in until it opens the link and chooses its password there. Google sign-in does not, and the same verified email joins the existing account. Off unless the host is set. Sends are limited to 3 an hour per address and 10 an hour per client.
+- Invite and share links carry their token in the URL fragment, and the page sends it in a request body, so proxy access logs do not hold it. Links issued with the token in the path keep working until they expire (`TestLinkTokenRoutes`, and the invite and share tests in `teams_test.go` and `sharing_test.go`).
 - Personal spaces, organizations with owner, admin, and viewer roles, extra teams that grant admin on chosen groups, invites, and groups shared between organizations with view or operate access (tests in `teams_test.go`, `roles_test.go`, `sharing_test.go`, and `isolation_test.go`). `ESA_BETA_LIMITS` (off by default) caps a user at one organization besides their personal space and each account at 10 servers.
+- Two-factor sign-in with an authenticator app (TOTP), recovery codes, a code step after password and provider sign-in, and an organization setting that requires it of every member (`twofactor_test.go`, `twofactor_org_test.go` in `fleet`, `twofactor_test.go` in `auth` and `api`, `totp_test.go` with the RFC test vectors).
 
 ### Server helper hardening
 
 - `container-update` refuses compose files others can write, and the `authorized_keys` audit does not follow a `~/.ssh` link that leads outside the home (`TestContainerUpdateRefusesFilesOthersCanWrite`, `TestAuthorizedKeysRefusesLinkedSSHDirectory`). The SSH installer checks the helper and its own script by hash on root-owned copies.
 - The helper refuses a protected, network or power unit under any of its alias names (`TestServiceActionRefusesAliasesOfProtectedUnits`), and refuses `upgrade-exec` over SSH.
+- An owner can rotate the account's SSH key from the settings page. Each SSH server gets the old and the new key, esa logs in with only the new key, and then the old key is removed. Servers it cannot reach or whose helper lacks `set-control-key` keep the old key and are listed. Finishing needs every server, or a forced finish. The flow resumes after a restart and runs in one control plane at a time (`TestKeyRotationMovesServersAndRetiresTheOldKey`, `TestKeyRotationResumesAfterRestartAndHonoursTheLock`, `TestKeyRotationKeepsTheOldKeyWhenTheNewOneFails`). The `set-control-key` file rules are in `TestSetControlKeys*`. Tested against in-process SSH servers and a fixture directory, not yet on a real server. The original account key still signs outbound agent commands.
+
+- A sudo login kept with `keepLogin` expires after `ESA_KEPT_LOGIN_TTL` (default `24h`). An expired login is never used, a job deletes it every minute with a `server.kept_login_expire` audit entry, and an admin can delete it sooner from the server's settings tab. Logins kept before this change expire one TTL after upgrade. Only admins of the owning organization see whether a login is kept (`TestKeptLoginExpires`, `TestDeleteKeptLogin`, `TestKeptLoginHiddenFromViewersAndShares`, `TestMigrateBackfillsKeptLoginExpiry`).
 
 ### Outbound agent and Rocky Linux 9
 
@@ -118,6 +125,7 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Terms of Service and Privacy Policy for the hosted beta, in `TERMS.md` and `PRIVACY.md`, rendered at `/terms` and `/privacy`.
 - CLI: login, status, servers, groups, runs (with `--wait`), alerts.
 - MCP: tools follow scopes; `fleet_summary`, `list_groups`, `list_updates`, `start_run`.
+- MCP is read only until an owner turns on "Allow MCP to make changes". The control plane refuses changes with `mcp_read_only`, also when an MCP token calls `/api` directly, and on a shared server it checks the owning organization's setting too. Tested in `fleet/mcp_test.go`, `fleet/sharing_test.go`, and `api/mcp_test.go`. The Organization page and token form were not checked in a browser in this change.
 - Deploy through GitHub Actions to a self-hosted runner, with secrets in the `production` environment.
 
 ## Known gaps
@@ -125,9 +133,12 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Following logs live.
 - A configurable poll interval (fixed at 1 minute).
 - CLI commands for organizations, teams, and sharing. They are in the web app and the API only.
+- Passkeys (WebAuthn). Two-factor sign-in uses authenticator app codes only. An administrator cannot reset another user's two-factor sign-in; the operator deletes the row in the database.
 - On a run shared with another organization, the overall status can reflect servers that organization cannot see.
 - RHEL-family releases other than Rocky Linux 9. A Rocky VM reboot and an external production deployment on Rocky have not been verified.
 - A new helper action needs a helper reinstall on older servers. The server page lists what a reinstall would add.
+- One SSH key per server. Every server of an account accepts the same key; rotation replaces it on all of them at once.
+- Rotating the key that signs outbound agent commands. Agents pin it, so SSH key rotation leaves it in place.
 
 ## Helper compatibility, key rotation, and multiple processes
 
@@ -182,6 +193,8 @@ Both hosted deployment environments use Free Beta limits: 10 servers per space a
 APT upgrade logs now report systemd services that need a restart when needrestart is installed. The check runs in list-only mode and its result is separate from the package outcome and reboot marker.
 
 Stable GitHub releases use a version tag on a verified `main` revision. The release workflow publishes matching versioned GHCR tags and records both digests in the release notes.
+
+Releases attach the `esa`, `esa-helper` and `esa-agent` binaries for amd64 and arm64, the outbound installer, and `SHA256SUMS`, copied from the control plane image by digest. Each file has a Sigstore bundle, and both image digests are signed, with cosign keyless signing in a job that is the only one with `id-token: write`. The publish job checks every bundle before it creates the release. The enroll script takes `ESA_HELPER_SHA256` to pin a helper hash from a verified release. The workflow has not run yet, so no published release has been verified with these commands; the script was run locally with stand-ins for docker, cosign and gh. See [deployment.md](deployment.md#verify-a-release).
 
 Scan imports preserve each installed version and image when merging advisory aliases. Automatic scans record attempts separately from coverage and scan the least recently attempted eligible servers first. An inventory error records an unknown check and only stops maintenance if that check is blocking. Queued notifications preserve whether an alert resolved.
 

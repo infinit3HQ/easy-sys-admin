@@ -10,7 +10,8 @@ import (
 
 func toOrganization(o fleet.OrgView) Organization {
 	return Organization{Id: o.ID, Name: o.Name, Personal: o.Personal, Role: Role(o.Role), MemberCount: o.MemberCount,
-		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName}
+		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName, RequireTwoFactor: o.RequireTwoFactor,
+		McpWrites: o.MCPWrites}
 }
 
 func toMember(m fleet.MemberView) Member {
@@ -18,7 +19,7 @@ func toMember(m fleet.MemberView) Member {
 	if ids == nil {
 		ids = []int64{}
 	}
-	return Member{UserId: m.UserID, Name: m.Name, Email: m.Email, Role: Role(m.Role), JoinedAt: m.JoinedAt, You: m.You, TeamIds: ids}
+	return Member{UserId: m.UserID, Name: m.Name, Email: m.Email, Role: Role(m.Role), JoinedAt: m.JoinedAt, You: m.You, TeamIds: ids, TwoFactor: m.TwoFactor}
 }
 
 func toInvite(i fleet.InviteView) Invite {
@@ -78,6 +79,21 @@ func (h *Handlers) UpdateOrganization(ctx context.Context, req UpdateOrganizatio
 		return nil, err
 	}
 	return UpdateOrganization200JSONResponse(toOrganization(o)), nil
+}
+
+func (h *Handlers) SetMcpWrites(ctx context.Context, req SetMcpWritesRequestObject) (SetMcpWritesResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "allow", Message: "is required"}
+	}
+	o, err := h.fleet.SetMCPWrites(ctx, a, req.Body.Allow)
+	if err != nil {
+		return nil, err
+	}
+	return SetMcpWrites200JSONResponse(toOrganization(o)), nil
 }
 
 func (h *Handlers) DeleteOrganization(ctx context.Context, req DeleteOrganizationRequestObject) (DeleteOrganizationResponseObject, error) {
@@ -253,31 +269,73 @@ func (h *Handlers) RevokeInvite(ctx context.Context, req RevokeInviteRequestObje
 	return RevokeInvite204Response{}, nil
 }
 
+// GetInvite serves links issued with the token in the path, until they expire.
 func (h *Handlers) GetInvite(ctx context.Context, req GetInviteRequestObject) (GetInviteResponseObject, error) {
-	a, err := actor(ctx)
+	p, err := h.previewInvite(ctx, req.Token)
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.fleet.PreviewInvite(ctx, a, req.Token)
-	if err != nil {
-		return nil, err
-	}
-	return GetInvite200JSONResponse{TeamName: p.TeamName, Role: Role(p.Role), InvitedBy: p.InvitedBy, ExpiresAt: p.ExpiresAt, AlreadyMember: p.AlreadyMember}, nil
+	return GetInvite200JSONResponse(p), nil
 }
 
-// AcceptInvite joins the organization and switches this browser session to it.
-func (h *Handlers) AcceptInvite(ctx context.Context, req AcceptInviteRequestObject) (AcceptInviteResponseObject, error) {
-	a, err := actor(ctx)
+// PreviewInvite reads the token from the body, so it stays out of access logs.
+func (h *Handlers) PreviewInvite(ctx context.Context, req PreviewInviteRequestObject) (PreviewInviteResponseObject, error) {
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "token", Message: "is required"}
+	}
+	p, err := h.previewInvite(ctx, req.Body.Token)
 	if err != nil {
 		return nil, err
 	}
-	m, _, err := h.fleet.AcceptInvite(ctx, a, req.Token)
+	return PreviewInvite200JSONResponse(p), nil
+}
+
+func (h *Handlers) previewInvite(ctx context.Context, token string) (InvitePreview, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return InvitePreview{}, err
+	}
+	p, err := h.fleet.PreviewInvite(ctx, a, token)
+	if err != nil {
+		return InvitePreview{}, err
+	}
+	return InvitePreview{TeamName: p.TeamName, Role: Role(p.Role), InvitedBy: p.InvitedBy, ExpiresAt: p.ExpiresAt, AlreadyMember: p.AlreadyMember}, nil
+}
+
+// AcceptInvite joins the organization and switches this browser session to
+// it. It serves links issued with the token in the path, until they expire.
+func (h *Handlers) AcceptInvite(ctx context.Context, req AcceptInviteRequestObject) (AcceptInviteResponseObject, error) {
+	m, err := h.acceptInvite(ctx, req.Token)
 	if err != nil {
 		return nil, err
+	}
+	return AcceptInvite200JSONResponse(m), nil
+}
+
+// AcceptInviteToken is AcceptInvite with the token in the body.
+func (h *Handlers) AcceptInviteToken(ctx context.Context, req AcceptInviteTokenRequestObject) (AcceptInviteTokenResponseObject, error) {
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "token", Message: "is required"}
+	}
+	m, err := h.acceptInvite(ctx, req.Body.Token)
+	if err != nil {
+		return nil, err
+	}
+	return AcceptInviteToken200JSONResponse(m), nil
+}
+
+func (h *Handlers) acceptInvite(ctx context.Context, token string) (AccountMembership, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return AccountMembership{}, err
+	}
+	m, _, err := h.fleet.AcceptInvite(ctx, a, token)
+	if err != nil {
+		return AccountMembership{}, err
 	}
 	to, err := h.sessions.SwitchAccount(ctx, m.Account.ID)
 	if err != nil {
-		return nil, err
+		return AccountMembership{}, err
 	}
-	return AcceptInvite200JSONResponse(toMembership(to)), nil
+	return toMembership(to), nil
 }

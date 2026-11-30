@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ var signInGate = make(chan struct{}, 4)
 type SignInTicket struct {
 	ids       []int64
 	email, ip string
+	// clear lists the counters a correct two-factor code resets.
+	clear []string
 }
 
 // SignInReserve counts this attempt and reports why it must stop, or "" when
@@ -133,6 +136,97 @@ func (s *Service) SignInSucceed(t SignInTicket) {
 	err := s.db.Where("key IN ?", []string{signInPair(t.email, t.ip), "email\n" + t.email}).Delete(&store.SignInHit{}).Error
 	if err != nil {
 		s.log.Error("clear sign-in limit", "err", err)
+	}
+}
+
+// Two-factor code limits, per 15 minutes. A wrong code from one address
+// locks that pair after 5, and the user after 10 from anywhere, so someone
+// who knows the password gets at most 10 guesses at a 6-digit code in each
+// window. The per-address budget caps guessing across many users.
+const (
+	twoFactorPairMax   = 5
+	twoFactorUserMax   = 10
+	twoFactorClientMax = 30
+)
+
+// TwoFactorReserve counts one two-factor code attempt for a user from an
+// address before the code is checked, under a lock on the user, so parallel
+// guesses meet the same limit as slow ones. It returns "locked" or
+// "rate_limited" when the attempt must stop. Call TwoFactorSucceed after a
+// correct code, or SignInRelease when the attempt was not a guess. An empty
+// ip (a signed-in user changing their settings) counts against the user only.
+func (s *Service) TwoFactorReserve(ctx context.Context, userID int64, ip string) (SignInTicket, string) {
+	ip = signInKeyPart(ip)
+	user := "totp-user\n" + strconv.FormatInt(userID, 10)
+	pair := "totp-pair\n" + strconv.FormatInt(userID, 10) + "\n" + ip
+	keys := []string{pair, user}
+	client := ""
+	if ip != "" {
+		client = "totp-client\n" + ip
+		keys = append(keys, client)
+	}
+	ticket := SignInTicket{clear: []string{pair, user}}
+	reason := ""
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL lock_timeout = '2s'").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "esa-totp:"+user).Error; err != nil {
+			return err
+		}
+		now := s.now()
+		var rows []struct {
+			Key string
+			N   int64
+		}
+		if err := tx.Model(&store.SignInHit{}).Select("key, count(*) as n").
+			Where("at >= ? AND key IN ?", now.Add(-signInWindow), keys).
+			Group("key").Scan(&rows).Error; err != nil {
+			return err
+		}
+		n := map[string]int64{}
+		for _, r := range rows {
+			n[r.Key] = r.N
+		}
+		switch {
+		case n[pair] >= twoFactorPairMax || n[user] >= twoFactorUserMax:
+			reason = "locked"
+			return nil
+		case client != "" && n[client] >= twoFactorClientMax:
+			reason = "rate_limited"
+			return nil
+		}
+		if err := tx.Where("at < ?", now.Add(-authKeep)).Delete(&store.SignInHit{}).Error; err != nil {
+			return err
+		}
+		hits := make([]store.SignInHit, len(keys))
+		for i, k := range keys {
+			hits[i] = store.SignInHit{Key: k, At: now}
+		}
+		if err := tx.Create(&hits).Error; err != nil {
+			return err
+		}
+		for _, h := range hits {
+			ticket.ids = append(ticket.ids, h.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Error("two-factor limit", "err", err)
+		return SignInTicket{}, "rate_limited"
+	}
+	return ticket, reason
+}
+
+// TwoFactorSucceed releases the attempt and clears the user's own counters.
+// The per-address budget keeps its earlier failures.
+func (s *Service) TwoFactorSucceed(t SignInTicket) {
+	s.SignInRelease(t)
+	if len(t.clear) == 0 {
+		return
+	}
+	if err := s.db.Where("key IN ?", t.clear).Delete(&store.SignInHit{}).Error; err != nil {
+		s.log.Error("clear two-factor limit", "err", err)
 	}
 }
 

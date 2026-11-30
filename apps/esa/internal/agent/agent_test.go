@@ -45,7 +45,7 @@ func TestAgentRejectsUnsafeOriginsAndCredentials(t *testing.T) {
 	}
 }
 func TestAgentNeverExecutesNetworkChosenPrograms(t *testing.T) {
-	for _, action := range []string{"/bin/sh", "sh", "upgrade-exec", "uninstall", "status; touch /tmp/unsafe"} {
+	for _, action := range []string{"/bin/sh", "sh", "upgrade-exec", "uninstall", "set-control-key", "status; touch /tmp/unsafe"} {
 		res := Execute(context.Background(), Command{ID: 1, Action: action, ExpiresAt: time.Now().Add(time.Minute)})
 		if res.Exit == 0 {
 			t.Fatal(action)

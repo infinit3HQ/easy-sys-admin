@@ -57,8 +57,8 @@ func (s *Service) ResendConfirmation(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	u, ok := s.localUser(ctx, email)
-	if !ok || u.EmailConfirmed {
+	var u store.User
+	if err := s.db.WithContext(ctx).Where("email = ? AND issuer = ? AND NOT email_confirmed", email, LocalIssuer).Order("id").Take(&u).Error; err != nil {
 		return nil
 	}
 	if err := s.sendAuthMail(ctx, u.ID, u.Email, "confirm", false); err != nil {
@@ -67,19 +67,57 @@ func (s *Service) ResendConfirmation(ctx context.Context, email string) error {
 	return nil
 }
 
-// ConfirmEmail marks the password account behind a confirmation link as
-// confirmed. It never sets a password: whoever opens the link proves the
-// mailbox, and only a reset link lets them choose one.
-func (s *Service) ConfirmEmail(ctx context.Context, token string) error {
+// ConfirmEmail confirms the password account behind a confirmation link and
+// sets the password the person who opened it chose. Whoever signed up may
+// not own the mailbox, so a password from the sign-up form never becomes
+// valid this way. An account that still holds such a password (from before
+// sign-up stopped storing it) loses it, with the sessions and tokens it
+// could have opened.
+func (s *Service) ConfirmEmail(ctx context.Context, token, pw string) error {
+	// Check the password against the address before the link is used up,
+	// so a refused password does not cost the person their link.
+	owner, err := s.authTokenUser(ctx, token, "confirm")
+	if err != nil {
+		return err
+	}
+	if err := validPassword(pw, owner.Email); err != nil {
+		return err
+	}
+	hash, err := password.Hash(ctx, pw)
+	if err != nil {
+		return err
+	}
 	u, err := s.consumeAuthToken(ctx, token, "confirm")
 	if err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Model(&store.User{}).Where("id = ?", u.ID).Update("email_confirmed", true).Error; err != nil {
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		if err := q.Raw().WithContext(ctx).Model(&store.User{}).Where("id = ?", u.ID).
+			Updates(map[string]any{"password_hash": hash, "email_confirmed": true}).Error; err != nil {
+			return err
+		}
+		if u.PasswordHash == "" {
+			return nil
+		}
+		return dropLiveCredentials(q.Raw().WithContext(ctx), u.ID, s.now())
+	})
+	if err != nil {
 		return err
 	}
-	s.audit(ctx, nil, Actor{UserID: u.ID, Source: SourceWeb}, "auth.confirm", u.Email, nil)
+	s.audit(ctx, nil, Actor{UserID: u.ID, Source: SourceWeb}, "auth.confirm", u.Email, map[string]any{"password": "set at the link", "replaced": u.PasswordHash != ""})
 	return nil
+}
+
+// authTokenUser reads the user behind a live link without using it up.
+func (s *Service) authTokenUser(ctx context.Context, token, purpose string) (store.User, error) {
+	if token == "" || len(token) > 128 {
+		return store.User{}, ErrAuthToken
+	}
+	var row store.AuthEmailToken
+	if err := s.db.WithContext(ctx).Preload("User").Where("token_hash = ? AND purpose = ? AND expires_at > ?", hashToken(token), purpose, s.now()).Take(&row).Error; err != nil {
+		return store.User{}, ErrAuthToken
+	}
+	return row.User, nil
 }
 
 // ResetPassword sets a new password from a reset link, confirms the address,
@@ -132,8 +170,8 @@ func (s *Service) sendAuthMail(ctx context.Context, userID int64, email, purpose
 	ttl := confirmTTL
 	letter := authmail.Letter{
 		Heading:   "Confirm your email",
-		Paragraph: "Confirm this address to finish creating your account. You can sign in after you open the link.",
-		Button:    "Confirm email",
+		Paragraph: "Confirm this address and choose a password to finish creating your account. You can sign in after that.",
+		Button:    "Confirm and choose a password",
 		Fine:      "The link works for 24 hours. If you did not ask for this, you can ignore this message.",
 	}
 	if purpose == "reset" {

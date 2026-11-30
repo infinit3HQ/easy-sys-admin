@@ -210,6 +210,32 @@ type NotifyChannel struct {
 	Account Account `gorm:"constraint:OnDelete:CASCADE"`
 }
 
+// AuditSink is an audit export destination of one account. ConfigEnc holds
+// the webhook URL and signing secret, or the syslog host and port, sealed.
+type AuditSink struct {
+	ID        int64  `gorm:"primaryKey"`
+	AccountID int64  `gorm:"not null;index"`
+	Name      string `gorm:"not null;size:100"`
+	// Kind is webhook | syslog.
+	Kind      string `gorm:"not null;check:audit_sinks_kind_check,kind IN ('webhook','syslog')"`
+	ConfigEnc string `gorm:"not null"`
+	Enabled   bool   `gorm:"not null;default:true"`
+	// DeliveredID is the newest audit_log id delivered. Delivery resumes
+	// after it, so a row can be sent twice but is not skipped.
+	DeliveredID     int64 `gorm:"not null;default:0"`
+	LastDeliveredAt *time.Time
+	LastError       string `gorm:"not null;default:''"`
+	Failures        int    `gorm:"not null;default:0"`
+	NextAttemptAt   *time.Time
+	// LeaseHolder and LeaseUntil let one control plane process deliver
+	// to a destination at a time.
+	LeaseHolder string `gorm:"not null;default:''"`
+	LeaseUntil  *time.Time
+	CreatedAt   time.Time `gorm:"not null"`
+
+	Account Account `gorm:"constraint:OnDelete:CASCADE"`
+}
+
 // CertTarget is a TLS endpoint whose certificate expiry is checked daily.
 type CertTarget struct {
 	ID        int64  `gorm:"primaryKey"`
@@ -251,11 +277,15 @@ type FixPlan struct {
 // APIToken authenticates the CLI and MCP clients. Only the SHA-256 of the
 // token is stored; Prefix is the first characters, shown in the UI.
 type APIToken struct {
-	ID         int64  `gorm:"primaryKey"`
-	UserID     int64  `gorm:"not null;index"`
-	AccountID  int64  `gorm:"not null"`
-	Name       string `gorm:"not null;size:100"`
-	Scopes     JSON   `gorm:"type:jsonb;not null;default:'[]'"`
+	ID        int64  `gorm:"primaryKey"`
+	UserID    int64  `gorm:"not null;index"`
+	AccountID int64  `gorm:"not null"`
+	Name      string `gorm:"not null;size:100"`
+	Scopes    JSON   `gorm:"type:jsonb;not null;default:'[]'"`
+	// MCP marks a token for an MCP client. Every request with it counts as
+	// MCP, with or without the X-Esa-Client header. Set at creation or on
+	// the first request through MCP, and never cleared.
+	MCP        bool   `gorm:"not null;default:false"`
 	TokenHash  []byte `gorm:"not null;uniqueIndex"`
 	Prefix     string `gorm:"not null"`
 	LastUsedAt *time.Time

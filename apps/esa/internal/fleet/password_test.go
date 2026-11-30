@@ -180,11 +180,11 @@ func TestTokenAllowListAndExpiry(t *testing.T) {
 
 	for _, ttl := range []time.Duration{-24 * time.Hour, time.Hour, 366 * 24 * time.Hour} {
 		var verr *ValidationError
-		if _, _, err := s.CreateToken(ctx, ana, "bad", nil, ttl); !errors.As(err, &verr) || verr.Field != "expiresInDays" {
+		if _, _, err := s.CreateToken(ctx, ana, "bad", nil, ttl, false); !errors.As(err, &verr) || verr.Field != "expiresInDays" {
 			t.Errorf("ttl %v: %v", ttl, err)
 		}
 	}
-	view, secret, err := s.CreateToken(ctx, ana, "cli", nil, 0)
+	view, secret, err := s.CreateToken(ctx, ana, "cli", nil, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,13 +237,13 @@ func TestAuthMailConfirmAndReset(t *testing.T) {
 	if err != nil || res.AccountID == 0 || !strings.Contains(box.last, "token=") {
 		t.Fatalf("sign up = %+v, %v, mail %q", res, err, box.last)
 	}
-	if _, err := s.SignInPassword(ctx, "ana@example.com", "correct horse battery"); !errors.Is(err, ErrEmailUnconfirmed) {
+	if _, err := s.SignInPassword(ctx, "ana@example.com", "correct horse battery"); !errors.Is(err, ErrBadCredentials) {
 		t.Fatalf("sign in before confirm: %v", err)
 	}
-	if err := s.ConfirmEmail(ctx, mailToken(t, box.last)); err != nil {
+	if err := s.ConfirmEmail(ctx, mailToken(t, box.last), "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmEmail(ctx, mailToken(t, box.last)); !errors.Is(err, ErrAuthToken) {
+	if err := s.ConfirmEmail(ctx, mailToken(t, box.last), "correct horse battery"); !errors.Is(err, ErrAuthToken) {
 		t.Fatalf("second confirm: %v", err)
 	}
 	if _, err := s.SignInPassword(ctx, "ana@example.com", "correct horse battery"); err != nil {

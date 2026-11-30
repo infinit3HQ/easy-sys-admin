@@ -34,6 +34,7 @@ import {
   AgentSecret,
   needsAgentReauth,
 } from '#/components/server/agent-setup'
+import { KeptLoginWarning } from '#/components/server/kept-login'
 import { useRole } from '../route'
 
 export const Route = createFileRoute('/app/servers/new')({
@@ -392,6 +393,7 @@ function LoginFlow() {
                 hint="Off is safer: esa then holds only its own key, which can run nothing but the helper."
               />
             )}
+            {isOwner && keepLogin && <KeptLoginWarning />}
           </div>
           <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
             <Button

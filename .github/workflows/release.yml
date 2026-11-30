@@ -15,14 +15,22 @@ concurrency:
   group: stable-release
   cancel-in-progress: false
 
+# Three jobs, so that only the signing job can get an OIDC token and only
+# the last job can write the release. See scripts/publish-release.sh.
 jobs:
-  release:
+  prepare:
+    name: Tag verified images
     if: github.ref == 'refs/heads/main' && github.repository == 'infinit3HQ/easy-sys-admin'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
       packages: write
+    outputs:
+      skip: ${{ steps.prepare.outputs.skip }}
+      sha: ${{ steps.prepare.outputs.sha }}
+      control-plane: ${{ steps.prepare.outputs.control-plane }}
+      web: ${{ steps.prepare.outputs.web }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -34,8 +42,77 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish versioned images and release notes
+      - id: prepare
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
-        run: bash scripts/publish-release.sh
+        run: bash scripts/publish-release.sh prepare
+
+  sign:
+    name: Sign release files and images
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Push image signatures to GHCR.
+      packages: write
+      # Keyless cosign signing with a short-lived Fulcio certificate.
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract and sign
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+          CONTROL_DIGEST: ${{ needs.prepare.outputs.control-plane }}
+          WEB_DIGEST: ${{ needs.prepare.outputs.web }}
+          RELEASE_DIR: ${{ runner.temp }}/release
+        run: bash scripts/publish-release.sh sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [prepare, sign]
+    if: needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          CONTROL_DIGEST: ${{ needs.prepare.outputs.control-plane }}
+          WEB_DIGEST: ${{ needs.prepare.outputs.web }}
+          RELEASE_DIR: ${{ runner.temp }}/release
+        run: bash scripts/publish-release.sh publish

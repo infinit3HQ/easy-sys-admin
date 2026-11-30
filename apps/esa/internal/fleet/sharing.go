@@ -426,7 +426,7 @@ func (s *Service) CreateShareLink(ctx context.Context, a Actor, groupID int64, a
 			link.Creator = &u
 		}
 	}
-	return CreatedShareLink{Link: toShareLinkView(link), URL: s.publicURL.JoinPath("/share", token).String()}, nil
+	return CreatedShareLink{Link: toShareLinkView(link), URL: s.linkURL("/share", token)}, nil
 }
 
 // RevokeShareLink deletes a pending share link of the actor's account.

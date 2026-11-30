@@ -17,6 +17,11 @@ export const q = {
       queryFn: () => call(api().GET('/me')),
       staleTime: 60_000,
     }),
+  twoFactor: () =>
+    queryOptions({
+      queryKey: ['two-factor'],
+      queryFn: () => call(api().GET('/me/two-factor')),
+    }),
   overview: () =>
     queryOptions({
       queryKey: ['overview'],
@@ -277,11 +282,27 @@ export const q = {
       queryFn: () =>
         call(api().GET('/activity', { params: { query: { limit: 200 } } })),
     }),
+  auditSinks: () =>
+    queryOptions({
+      queryKey: ['audit-sinks'],
+      queryFn: () => call(api().GET('/audit-sinks')),
+      refetchInterval: 30_000,
+    }),
   sshKey: () =>
     queryOptions({
       queryKey: ['ssh-key'],
       queryFn: () => call(api().GET('/settings/ssh-key')),
       staleTime: Infinity,
+    }),
+  keyRotation: () =>
+    queryOptions({
+      queryKey: ['ssh-key', 'rotation'],
+      queryFn: () => call(api().GET('/settings/ssh-key/rotation')),
+      // Poll while servers are still being moved to the new key.
+      refetchInterval: (query) =>
+        query.state.data?.servers.some((s) => s.state === 'waiting')
+          ? 3000
+          : false,
     }),
   org: () =>
     queryOptions({
@@ -335,18 +356,17 @@ export const q = {
         ),
     }),
   // Link previews: a failed preview (expired, used, wrong email) does not get better on retry.
+  // The token goes in the body, never in a URL, so access logs do not hold it.
   invite: (token: string) =>
     queryOptions({
       queryKey: ['invite', token],
-      queryFn: () =>
-        call(api().GET('/invites/{token}', { params: { path: { token } } })),
+      queryFn: () => call(api().POST('/invites/preview', { body: { token } })),
       retry: false,
     }),
   sharePreview: (token: string) =>
     queryOptions({
       queryKey: ['share-preview', token],
-      queryFn: () =>
-        call(api().GET('/shares/{token}', { params: { path: { token } } })),
+      queryFn: () => call(api().POST('/shares/preview', { body: { token } })),
       retry: false,
     }),
 }

@@ -175,7 +175,7 @@ func TestReinstallStoredLoginIsOwnerOnly(t *testing.T) {
 	}
 	wantRefusedLogin := func(who string, a Actor) {
 		t.Helper()
-		_, err := s.ReinstallHelper(ctx, a, f.gSrv.ID, nil)
+		_, err := s.ReinstallHelper(ctx, a, f.gSrv.ID, nil, false)
 		var v *ValidationError
 		if !errors.As(err, &v) || !strings.Contains(v.Message, "kept for this server") {
 			t.Errorf("%s reinstalls with the kept login: %v", who, err)

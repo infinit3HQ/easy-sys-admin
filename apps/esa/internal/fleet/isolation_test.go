@@ -125,7 +125,7 @@ func TestAccountIsolation(t *testing.T) {
 	}
 
 	// Alice's API token is bound to her account, whatever she asks for.
-	_, secret, err := s.CreateToken(ctx, alice, "cli", []Scope{ScopeRead, ScopeAdmin}, 0)
+	_, secret, err := s.CreateToken(ctx, alice, "cli", []Scope{ScopeRead, ScopeAdmin}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestViewerCannotChange(t *testing.T) {
 	if _, err := s.Logs(ctx, viewer, srv.ID, LogQuery{Unit: "ssh.service"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("viewer Logs: %v", err)
 	}
-	if _, _, err := s.CreateToken(ctx, viewer, "x", []Scope{ScopeActions}, 0); err == nil {
+	if _, _, err := s.CreateToken(ctx, viewer, "x", []Scope{ScopeActions}, 0, false); err == nil {
 		t.Error("viewer must not mint an actions token")
 	}
 	if _, err := s.Overview(ctx, viewer); err != nil {

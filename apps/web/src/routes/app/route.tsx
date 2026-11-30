@@ -53,13 +53,19 @@ import {
 
 export const Route = createFileRoute('/app')({
   beforeLoad: async ({ context, location }) => {
+    let me
     try {
-      await context.queryClient.ensureQueryData(q.me())
+      me = await context.queryClient.ensureQueryData(q.me())
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         throw redirect({ to: '/login', search: { return_to: location.href } })
       }
       throw e
+    }
+    // The organization requires two-factor sign-in and the user has not
+    // turned it on. The API refuses everything else there.
+    if (me.twoFactorRequired && location.pathname !== '/app/settings') {
+      throw redirect({ to: '/app/settings' })
     }
   },
   head: () => ({

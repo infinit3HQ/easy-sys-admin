@@ -502,7 +502,7 @@ func (h *Handlers) CreateToken(ctx context.Context, req CreateTokenRequestObject
 		}
 		ttl = time.Duration(days) * 24 * time.Hour
 	}
-	t, secret, err := h.fleet.CreateToken(ctx, a, b.Name, scopes, ttl)
+	t, secret, err := h.fleet.CreateToken(ctx, a, b.Name, scopes, ttl, deref(b.Mcp))
 	if err != nil {
 		return nil, err
 	}
@@ -533,6 +533,94 @@ func (h *Handlers) ListActivity(ctx context.Context, req ListActivityRequestObje
 		KeptUntilDeletion: es.KeptUntilDeletion, RetentionHours: es.RetentionHours, HoldUntil: es.HoldUntil}, nil
 }
 
+func (h *Handlers) VerifyActivity(ctx context.Context, _ VerifyActivityRequestObject) (VerifyActivityResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.VerifyAudit(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	out := VerifyActivity200JSONResponse{Ok: v.OK, Checked: v.Checked, Legacy: v.Legacy, Unchained: v.Unchained, ChainStart: v.ChainStart}
+	if m := v.Mismatch; m != nil {
+		out.Mismatch = &ActivityMismatch{Id: m.ID, CreatedAt: m.CreatedAt, Reason: ActivityMismatchReason(m.Reason)}
+		if m.Action != "" {
+			out.Mismatch.Action = &m.Action
+		}
+	}
+	return out, nil
+}
+
+func toAuditSink(v fleet.AuditSinkView) AuditSink {
+	return AuditSink{
+		Id: v.ID, Name: v.Name, Kind: AuditSinkKind(v.Kind), Enabled: v.Enabled, Target: v.Target,
+		DeliveredId: v.DeliveredID, Pending: v.Pending, LastDeliveredAt: v.LastDeliveredAt, LastError: v.LastError,
+		Failures: v.Failures, NextAttemptAt: v.NextAttemptAt, CreatedAt: v.CreatedAt,
+	}
+}
+
+func auditSinkResult(v fleet.AuditSinkView, secret string) AuditSinkResult {
+	out := AuditSinkResult{Sink: toAuditSink(v)}
+	if secret != "" {
+		out.Secret = &secret
+	}
+	return out
+}
+
+func (h *Handlers) ListAuditSinks(ctx context.Context, _ ListAuditSinksRequestObject) (ListAuditSinksResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vs, err := h.fleet.ListAuditSinks(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return ListAuditSinks200JSONResponse{Items: mapSlice(vs, toAuditSink)}, nil
+}
+
+func (h *Handlers) CreateAuditSink(ctx context.Context, req CreateAuditSinkRequestObject) (CreateAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	v, secret, err := h.fleet.CreateAuditSink(ctx, a, fleet.AuditSinkInput{
+		Name: b.Name, Kind: string(b.Kind), URL: deref(b.Url), Host: deref(b.Host), Port: deref(b.Port),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return CreateAuditSink201JSONResponse(auditSinkResult(v, secret)), nil
+}
+
+func (h *Handlers) UpdateAuditSink(ctx context.Context, req UpdateAuditSinkRequestObject) (UpdateAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b := req.Body
+	v, secret, err := h.fleet.UpdateAuditSink(ctx, a, req.SinkId, fleet.AuditSinkUpdate{
+		Name: b.Name, Enabled: b.Enabled, RotateSecret: deref(b.RotateSecret),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return UpdateAuditSink200JSONResponse(auditSinkResult(v, secret)), nil
+}
+
+func (h *Handlers) DeleteAuditSink(ctx context.Context, req DeleteAuditSinkRequestObject) (DeleteAuditSinkResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.fleet.DeleteAuditSink(ctx, a, req.SinkId); err != nil {
+		return nil, err
+	}
+	return DeleteAuditSink204Response{}, nil
+}
+
 func (h *Handlers) GetSSHKey(ctx context.Context, _ GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error) {
 	a, err := actor(ctx)
 	if err != nil {
@@ -543,6 +631,54 @@ func (h *Handlers) GetSSHKey(ctx context.Context, _ GetSSHKeyRequestObject) (Get
 		return nil, err
 	}
 	return GetSSHKey200JSONResponse{PublicKey: pub, Fingerprint: fp}, nil
+}
+
+func toKeyRotation(v fleet.KeyRotationView) KeyRotation {
+	out := KeyRotation{Active: v.Active, StartedAt: v.StartedAt, Current: SSHKey{PublicKey: v.Current.PublicKey, Fingerprint: v.Current.Fingerprint}, Servers: []KeyRotationServer{}}
+	if v.Next != nil {
+		out.Next = &SSHKey{PublicKey: v.Next.PublicKey, Fingerprint: v.Next.Fingerprint}
+	}
+	for _, srv := range v.Servers {
+		out.Servers = append(out.Servers, KeyRotationServer{Id: srv.ID, Name: srv.Name, State: KeyRotationServerState(srv.State), Note: srv.Note})
+	}
+	return out
+}
+
+func (h *Handlers) GetKeyRotation(ctx context.Context, _ GetKeyRotationRequestObject) (GetKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.GetKeyRotation(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return GetKeyRotation200JSONResponse(toKeyRotation(v)), nil
+}
+
+func (h *Handlers) StartKeyRotation(ctx context.Context, _ StartKeyRotationRequestObject) (StartKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.fleet.StartKeyRotation(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return StartKeyRotation202JSONResponse(toKeyRotation(v)), nil
+}
+
+func (h *Handlers) FinishKeyRotation(ctx context.Context, req FinishKeyRotationRequestObject) (FinishKeyRotationResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	force := req.Body != nil && req.Body.Force != nil && *req.Body.Force
+	v, err := h.fleet.FinishKeyRotation(ctx, a, force)
+	if err != nil {
+		return nil, err
+	}
+	return FinishKeyRotation200JSONResponse(toKeyRotation(v)), nil
 }
 
 func (h *Handlers) GetIncident(ctx context.Context, req GetIncidentRequestObject) (GetIncidentResponseObject, error) {

@@ -64,7 +64,15 @@ func TestProviderSignInDropsUnconfirmedPassword(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			seedLiveCredentials(t, s, planted.User.ID, planted.AccountID)
+			if withMail {
+				// With mail the form's password is never stored, so there is
+				// nothing to plant and nothing it could have opened.
+				if planted.User.PasswordHash != "" {
+					t.Fatal("a sign-up with mail on stored the typed password")
+				}
+			} else {
+				seedLiveCredentials(t, s, planted.User.ID, planted.AccountID)
+			}
 
 			victim, err := s.SignIn(ctx, Identity{Issuer: googleIssuer, Subject: "g-1", Email: "victim@example.com", Name: "Victim"}, SourceWeb)
 			if err != nil {
@@ -75,6 +83,11 @@ func TestProviderSignInDropsUnconfirmedPassword(t *testing.T) {
 			}
 			if _, err := s.SignInPassword(ctx, "victim@example.com", attackerSecret); !errors.Is(err, ErrBadCredentials) {
 				t.Fatalf("attacker password after the victim signed in: %v", err)
+			}
+			if withMail {
+				// The confirmation link went to the victim's mailbox, so it
+				// may stay: whoever opens it is the mailbox owner.
+				return
 			}
 			if n := countRows(t, s, &store.Session{}, "user_id = ?", planted.User.ID); n != 0 {
 				t.Fatalf("%d sessions survived the link", n)
@@ -101,7 +114,7 @@ func TestProviderSignInKeepsConfirmedPassword(t *testing.T) {
 	if _, err := s.SignUpPassword(ctx, "Ana", "ana@example.com", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmEmail(ctx, mailToken(t, box.last)); err != nil {
+	if err := s.ConfirmEmail(ctx, mailToken(t, box.last), "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SignIn(ctx, Identity{Issuer: googleIssuer, Subject: "g-2", Email: "ana@example.com", Name: "Ana"}, SourceWeb); err != nil {
@@ -129,7 +142,7 @@ func TestAddPasswordLinkIgnoresRequesterPassword(t *testing.T) {
 		t.Fatalf("sign up onto google user: %+v %v", res, err)
 	}
 	token := mailToken(t, box.last)
-	if err := s.ConfirmEmail(ctx, token); err == nil {
+	if err := s.ConfirmEmail(ctx, token, "confirm link password"); err == nil {
 		// Opening the link as a confirmation must not install a password.
 		if _, err := s.SignInPassword(ctx, "ana@example.com", attackerSecret); !errors.Is(err, ErrBadCredentials) {
 			t.Fatalf("requester password works after the confirm link: %v", err)
@@ -183,7 +196,7 @@ func TestResetPasswordRevokesTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmEmail(ctx, mailToken(t, box.last)); err != nil {
+	if err := s.ConfirmEmail(ctx, mailToken(t, box.last), "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	seedLiveCredentials(t, s, res.User.ID, res.AccountID)
@@ -258,17 +271,18 @@ func TestProviderSignInKeepsPasswordWhenNobodyCanPlantOne(t *testing.T) {
 }
 
 // After esa clears a planted password, the real owner can still add one of
-// their own through the mailed link.
+// their own through the mailed link. Only a sign-up without system mail
+// stores the typed password, so the password is planted with mail off.
 func TestOwnerCanAddPasswordAfterPlantedOneIsCleared(t *testing.T) {
 	s := newTestService(t)
 	s.signup = true
-	box := &mailBox{}
-	s.authMail = box
 	ctx := context.Background()
 
 	if _, err := s.SignUpPassword(ctx, "Attacker", "victim@example.com", attackerSecret); err != nil {
 		t.Fatal(err)
 	}
+	box := &mailBox{}
+	s.authMail = box
 	victim, err := s.SignIn(ctx, Identity{Issuer: googleIssuer, Subject: "g-7", Email: "victim@example.com", Name: "Victim"}, SourceWeb)
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +317,7 @@ func TestAuthLinkIsUsedOnceUnderRace(t *testing.T) {
 	if _, err := s.SignUpPassword(ctx, "Ana", "ana@example.com", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmEmail(ctx, mailToken(t, box.last)); err != nil {
+	if err := s.ConfirmEmail(ctx, mailToken(t, box.last), "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RequestPasswordReset(ctx, "ana@example.com"); err != nil {

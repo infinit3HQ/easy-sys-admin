@@ -125,11 +125,15 @@ Create a token under Settings, API tokens. Copy it then. It is stored as a hash 
 | `actions`   | Runs, service and container actions, reboots, update checks | An admin, or a viewer who is in at least one extra team |
 | `admin`     | Servers, groups, alert rules, channels, certificates        | An admin                                                |
 
+A new token has only `read`. Add the other scopes only when you need them. A token made "For an MCP client" counts as MCP on every request, and MCP can change nothing until an owner turns on "Allow MCP to make changes". Turn it off for a CLI token.
+
 A token works in the space where it was created. Demoting or removing a member limits or disables their tokens at once. A token cannot create or revoke tokens, and cannot create or accept invites or share links.
 
 ## Audit log
 
 The activity page is the audit log. Each change is recorded with the actor and a short detail. Calls are marked web, API, MCP, or system. The log is kept until the account is deleted, unless the install sets `ESA_AUDIT_RETENTION`. It does not contain passwords, private keys, or token secrets.
+
+Each space's log is a hash chain. An owner can press "Check the chain" on the activity page to find a row that was changed or deleted after it was written. Someone with write access to the database could still rewrite the whole log, so keep an outside copy if you need proof. An owner can add up to 5 audit export destinations under Settings: a signed HTTPS webhook or a syslog server over TLS. esa sends every row with its hash, at least once.
 
 ## Responsibility and two-admin approvals
 

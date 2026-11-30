@@ -3,11 +3,13 @@
 package notify
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,10 +30,13 @@ import (
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/version"
 )
 
-// Sender implements fleet.Notifier and fleet.ChannelValidator.
+// Sender implements fleet.Notifier, fleet.ChannelValidator, and
+// fleet.AuditExporter.
 type Sender struct {
 	http   *http.Client
 	dialer *net.Dialer
+	// roots verifies syslog TLS servers. Nil uses the system roots.
+	roots *x509.CertPool
 }
 
 // New returns a Sender whose connections go through the address policy:
@@ -53,6 +58,7 @@ func New(allowPrivate bool) *Sender {
 var (
 	_ fleet.Notifier         = (*Sender)(nil)
 	_ fleet.ChannelValidator = (*Sender)(nil)
+	_ fleet.AuditExporter    = (*Sender)(nil)
 )
 
 // Validate checks a configuration and returns a description safe to show.
@@ -171,6 +177,61 @@ func (s *Sender) postJSON(ctx context.Context, target string, body any, secret [
 		req.Header.Set("X-Esa-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	return s.do(req)
+}
+
+// PostSigned posts an audit export. X-Esa-Timestamp is the Unix time in
+// seconds, and X-Esa-Signature is "sha256=" and the hex HMAC-SHA256 of the
+// timestamp, a dot, and the body, so a receiver can refuse a replayed or
+// changed request.
+func (s *Sender) PostSigned(ctx context.Context, target string, secret, body []byte) error {
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme != "https" {
+		return errors.New("audit export URL must be https")
+	}
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(ts + "."))
+	mac.Write(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "easy-sys-admin/"+version.Version)
+	req.Header.Set("X-Esa-Timestamp", ts)
+	req.Header.Set("X-Esa-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	return s.do(req)
+}
+
+// SendSyslog writes octet-counted RFC 5424 frames to host:port over TLS 1.2
+// or later, checked against the system roots. There is no plain TCP. The
+// dial goes through the address policy.
+func (s *Sender) SendSyslog(ctx context.Context, host string, port int, frames [][]byte) error {
+	d := tls.Dialer{NetDialer: s.dialer, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: s.roots}}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("send to %s: %w", host, err)
+	}
+	defer conn.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+	w := bufio.NewWriter(conn)
+	for _, f := range frames {
+		if _, err := w.Write(f); err != nil {
+			return fmt.Errorf("send to %s: %w", host, err)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		return fmt.Errorf("send to %s: %w", host, err)
+	}
+	// close_notify, so the receiver knows nothing was cut off.
+	if err := conn.(*tls.Conn).CloseWrite(); err != nil {
+		return fmt.Errorf("send to %s: %w", host, err)
+	}
+	return nil
 }
 
 func (s *Sender) do(req *http.Request) error {

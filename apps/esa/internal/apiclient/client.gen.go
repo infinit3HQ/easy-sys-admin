@@ -43,6 +43,27 @@ func (e ActivityEntrySource) Valid() bool {
 	}
 }
 
+// Defines values for ActivityMismatchReason.
+const (
+	Hash ActivityMismatchReason = "hash"
+	Head ActivityMismatchReason = "head"
+	Link ActivityMismatchReason = "link"
+)
+
+// Valid indicates whether the value is a known member of the ActivityMismatchReason enum.
+func (e ActivityMismatchReason) Valid() bool {
+	switch e {
+	case Hash:
+		return true
+	case Head:
+		return true
+	case Link:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertSeverity.
 const (
 	AlertSeverityCritical AlertSeverity = "critical"
@@ -118,27 +139,45 @@ func (e AlertRuleKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditSinkKind.
+const (
+	AuditSinkKindSyslog  AuditSinkKind = "syslog"
+	AuditSinkKindWebhook AuditSinkKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkKind enum.
+func (e AuditSinkKind) Valid() bool {
+	switch e {
+	case AuditSinkKindSyslog:
+		return true
+	case AuditSinkKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelKind.
 const (
-	Discord ChannelKind = "discord"
-	Email   ChannelKind = "email"
-	Ntfy    ChannelKind = "ntfy"
-	Slack   ChannelKind = "slack"
-	Webhook ChannelKind = "webhook"
+	ChannelKindDiscord ChannelKind = "discord"
+	ChannelKindEmail   ChannelKind = "email"
+	ChannelKindNtfy    ChannelKind = "ntfy"
+	ChannelKindSlack   ChannelKind = "slack"
+	ChannelKindWebhook ChannelKind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the ChannelKind enum.
 func (e ChannelKind) Valid() bool {
 	switch e {
-	case Discord:
+	case ChannelKindDiscord:
 		return true
-	case Email:
+	case ChannelKindEmail:
 		return true
-	case Ntfy:
+	case ChannelKindNtfy:
 		return true
-	case Slack:
+	case ChannelKindSlack:
 		return true
-	case Webhook:
+	case ChannelKindWebhook:
 		return true
 	default:
 		return false
@@ -487,10 +526,32 @@ func (e IncidentEventKind) Valid() bool {
 	}
 }
 
+// Defines values for KeyRotationServerState.
+const (
+	KeyRotationServerStateAttention KeyRotationServerState = "attention"
+	KeyRotationServerStateRotated   KeyRotationServerState = "rotated"
+	KeyRotationServerStateWaiting   KeyRotationServerState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the KeyRotationServerState enum.
+func (e KeyRotationServerState) Valid() bool {
+	switch e {
+	case KeyRotationServerStateAttention:
+		return true
+	case KeyRotationServerStateRotated:
+		return true
+	case KeyRotationServerStateWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlanBodyKind.
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
 	PlanBodyKindMeasure PlanBodyKind = "measure"
+	PlanBodyKindReboot  PlanBodyKind = "reboot"
 	PlanBodyKindUpdate  PlanBodyKind = "update"
 )
 
@@ -500,6 +561,8 @@ func (e PlanBodyKind) Valid() bool {
 	case PlanBodyKindClean:
 		return true
 	case PlanBodyKindMeasure:
+		return true
+	case PlanBodyKindReboot:
 		return true
 	case PlanBodyKindUpdate:
 		return true
@@ -942,11 +1005,22 @@ type AcceptShareRequest struct {
 	TeamId int64 `json:"teamId"`
 }
 
+// AcceptShareTokenRequest defines model for AcceptShareTokenRequest.
+type AcceptShareTokenRequest struct {
+	TeamId int64 `json:"teamId"`
+
+	// Token The secret part of the share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // AccessReport defines model for AccessReport.
 type AccessReport = proto.AccessReport
 
 // AccountLimits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 type AccountLimits struct {
+	// KeptLoginTtlSeconds How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL).
+	KeptLoginTtlSeconds int `json:"keptLoginTtlSeconds"`
+
 	// MaxOrganizations Organizations one person can own, not counting their personal space.
 	MaxOrganizations int `json:"maxOrganizations"`
 
@@ -1000,6 +1074,42 @@ type ActivityList struct {
 	RetentionHours int `json:"retentionHours"`
 }
 
+// ActivityMismatch defines model for ActivityMismatch.
+type ActivityMismatch struct {
+	Action    *string    `json:"action,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// Id The audit row. For reason head, the newest row the chain head names.
+	Id int64 `json:"id"`
+
+	// Reason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+	Reason ActivityMismatchReason `json:"reason"`
+}
+
+// ActivityMismatchReason hash: the row was edited. link: a row before it was deleted or rewritten. head: the newest rows are missing.
+type ActivityMismatchReason string
+
+// ActivityVerification defines model for ActivityVerification.
+type ActivityVerification struct {
+	// ChainStart Time of the oldest chained row still kept.
+	ChainStart *time.Time `json:"chainStart,omitempty"`
+
+	// Checked Chained rows that matched before the check stopped.
+	Checked int `json:"checked"`
+
+	// Legacy Rows written before the chain started. They have no hash and are not checked.
+	Legacy int64 `json:"legacy"`
+
+	// Mismatch The first row that does not match. Empty when ok is true.
+	Mismatch *ActivityMismatch `json:"mismatch,omitempty"`
+
+	// Ok True when every chained row matched and the newest row is the chain head.
+	Ok bool `json:"ok"`
+
+	// Unchained Rows without a hash written after the chain started. An older control plane writes these during an upgrade. Otherwise they were added to the database directly.
+	Unchained int64 `json:"unchained"`
+}
+
 // AddCertRequest defines model for AddCertRequest.
 type AddCertRequest struct {
 	Hostname string `json:"hostname"`
@@ -1015,10 +1125,10 @@ type AddServerRequest struct {
 	HostKey           string `json:"hostKey"`
 	HostsControlPlane *bool  `json:"hostsControlPlane,omitempty"`
 
-	// KeepLogin Store the login encrypted for later helper updates (owners only).
+	// KeepLogin Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
 	KeepLogin *bool `json:"keepLogin,omitempty"`
 
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login Login  `json:"login"`
 	Name  string `json:"name"`
 	Port  *int   `json:"port,omitempty"`
@@ -1100,6 +1210,51 @@ type AlertRuleInput struct {
 // AlertRuleList defines model for AlertRuleList.
 type AlertRuleList struct {
 	Items []AlertRule `json:"items"`
+}
+
+// AuditSink defines model for AuditSink.
+type AuditSink struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DeliveredId The newest audit row id delivered. Delivery resumes after it.
+	DeliveredId int64 `json:"deliveredId"`
+	Enabled     bool  `json:"enabled"`
+
+	// Failures Failed attempts in a row.
+	Failures int   `json:"failures"`
+	Id       int64 `json:"id"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind            AuditSinkKind `json:"kind"`
+	LastDeliveredAt *time.Time    `json:"lastDeliveredAt,omitempty"`
+
+	// LastError Empty after a delivery that worked.
+	LastError string `json:"lastError"`
+	Name      string `json:"name"`
+
+	// NextAttemptAt After a failure, the next try waits until this time.
+	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty"`
+
+	// Pending Audit rows of the account not delivered yet.
+	Pending int64 `json:"pending"`
+
+	// Target A safe description: the webhook host, or the syslog host and port.
+	Target string `json:"target"`
+}
+
+// AuditSinkKind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+type AuditSinkKind string
+
+// AuditSinkList defines model for AuditSinkList.
+type AuditSinkList struct {
+	Items []AuditSink `json:"items"`
+}
+
+// AuditSinkResult defines model for AuditSinkResult.
+type AuditSinkResult struct {
+	// Secret The webhook signing secret. Returned once, when created or replaced. esa stores it sealed.
+	Secret *string   `json:"secret,omitempty"`
+	Sink   AuditSink `json:"sink"`
 }
 
 // AuthConfig defines model for AuthConfig.
@@ -1236,6 +1391,22 @@ type ContainerList struct {
 	Items []Container `json:"items"`
 }
 
+// CreateAuditSinkRequest defines model for CreateAuditSinkRequest.
+type CreateAuditSinkRequest struct {
+	// Host syslog: the host name or address.
+	Host *string `json:"host,omitempty"`
+
+	// Kind webhook: signed HTTPS POST of JSON entries. syslog: RFC 5424 over TCP with TLS, octet-counted.
+	Kind AuditSinkKind `json:"kind"`
+	Name string        `json:"name"`
+
+	// Port syslog: the TLS port. Default 6514.
+	Port *int `json:"port,omitempty"`
+
+	// Url webhook: the https URL to POST to.
+	Url *string `json:"url,omitempty"`
+}
+
 // CreateChannelRequest defines model for CreateChannelRequest.
 type CreateChannelRequest struct {
 	// Config ntfy: url (with topic) and optional token. webhook: url and optional secret for an X-Esa-Signature HMAC. discord and slack: the incoming webhook url. email: smtpHost, smtpPort, username, password, from, to.
@@ -1259,16 +1430,21 @@ type CreateShareLinkRequest struct {
 // CreateTokenRequest defines model for CreateTokenRequest.
 type CreateTokenRequest struct {
 	// ExpiresInDays Days until the token expires. Absent means 90.
-	ExpiresInDays *int     `json:"expiresInDays,omitempty"`
-	Name          string   `json:"name"`
-	Scopes        *[]Scope `json:"scopes,omitempty"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// Mcp Make the token for an MCP client. Absent means false.
+	Mcp  *bool  `json:"mcp,omitempty"`
+	Name string `json:"name"`
+
+	// Scopes Absent or empty means read only. read is always added.
+	Scopes *[]Scope `json:"scopes,omitempty"`
 }
 
 // CreatedInvite defines model for CreatedInvite.
 type CreatedInvite struct {
 	Invite Invite `json:"invite"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/invite/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/invite#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1276,7 +1452,7 @@ type CreatedInvite struct {
 type CreatedShareLink struct {
 	Link ShareLink `json:"link"`
 
-	// Url The one-time link, {ESA_PUBLIC_URL}/share/{token}. Shown once.
+	// Url The one-time link, {ESA_PUBLIC_URL}/share#{token}. The token is in the fragment, so browsers do not send it to the server. Shown once.
 	Url string `json:"url"`
 }
 
@@ -1805,6 +1981,47 @@ type KeyOccurrence struct {
 	User       string    `json:"user"`
 }
 
+// KeyRotation defines model for KeyRotation.
+type KeyRotation struct {
+	// Active True while a new key waits to replace the current one.
+	Active  bool    `json:"active"`
+	Current SSHKey  `json:"current"`
+	Next    *SSHKey `json:"next,omitempty"`
+
+	// Servers SSH servers in the rotation. Outside a rotation, only servers that need attention. Outbound servers do not use the key and are not listed.
+	Servers []KeyRotationServer `json:"servers"`
+
+	// StartedAt When the rotation started. Absent when none is running.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// KeyRotationFinish defines model for KeyRotationFinish.
+type KeyRotationFinish struct {
+	// Force Finish even though some servers still have only the old key. They cannot be reached until their helper is reinstalled.
+	Force *bool `json:"force,omitempty"`
+}
+
+// KeyRotationServer defines model for KeyRotationServer.
+type KeyRotationServer struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+
+	// Note Why the server still has the old key. Empty otherwise.
+	Note string `json:"note"`
+
+	// State rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+	State KeyRotationServerState `json:"state"`
+}
+
+// KeyRotationServerState rotated has only the new key. waiting is not done yet. attention still has the old key; see note.
+type KeyRotationServerState string
+
+// LinkTokenRequest defines model for LinkTokenRequest.
+type LinkTokenRequest struct {
+	// Token The secret part of an invite or share link, after the # in the URL.
+	Token string `json:"token"`
+}
+
 // Listener defines model for Listener.
 type Listener = proto.Listener
 
@@ -1819,7 +2036,7 @@ type LogList struct {
 	Items []LogLine `json:"items"`
 }
 
-// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 type Login struct {
 	Passphrase *string `json:"passphrase,omitempty"`
 
@@ -1867,9 +2084,18 @@ type Me struct {
 	// Limits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 	Limits AccountLimits `json:"limits"`
 
+	// McpWrites True when the current account allows changes through MCP. On a shared server the owning organization must allow them too.
+	McpWrites bool `json:"mcpWrites"`
+
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
-	User   User     `json:"user"`
+
+	// TwoFactorEnabled The user has two-factor sign-in on.
+	TwoFactorEnabled bool `json:"twoFactorEnabled"`
+
+	// TwoFactorRequired The current account requires two-factor sign-in and the user has not turned it on. Until they do, the API refuses everything in this account except their own two-factor settings, getMe, and switchAccount, with the code two_factor_required.
+	TwoFactorRequired bool `json:"twoFactorRequired"`
+	User              User `json:"user"`
 
 	// ViaToken True when the request used an API token.
 	ViaToken bool `json:"viaToken"`
@@ -1884,8 +2110,11 @@ type Member struct {
 
 	// TeamIds Teams (from listTeams) the member is in.
 	TeamIds []int64 `json:"teamIds"`
-	UserId  int64   `json:"userId"`
-	You     bool    `json:"you"`
+
+	// TwoFactor The member has two-factor sign-in on.
+	TwoFactor bool  `json:"twoFactor"`
+	UserId    int64 `json:"userId"`
+	You       bool  `json:"you"`
 }
 
 // MemberList defines model for MemberList.
@@ -1960,10 +2189,16 @@ type Organization struct {
 	AdminTeamName string    `json:"adminTeamName"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Id            int64     `json:"id"`
-	MemberCount   int       `json:"memberCount"`
-	Name          string    `json:"name"`
-	Personal      bool      `json:"personal"`
-	Role          Role      `json:"role"`
+
+	// McpWrites Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work.
+	McpWrites   bool   `json:"mcpWrites"`
+	MemberCount int    `json:"memberCount"`
+	Name        string `json:"name"`
+	Personal    bool   `json:"personal"`
+
+	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
+	RequireTwoFactor bool `json:"requireTwoFactor"`
+	Role             Role `json:"role"`
 
 	// ViewerTeamName Display name of the built-in team holding everyone with the viewer role.
 	ViewerTeamName string `json:"viewerTeamName"`
@@ -1972,6 +2207,11 @@ type Organization struct {
 // OrganizationInput defines model for OrganizationInput.
 type OrganizationInput struct {
 	Name string `json:"name"`
+}
+
+// OrganizationTwoFactorRequest defines model for OrganizationTwoFactorRequest.
+type OrganizationTwoFactorRequest struct {
+	Required bool `json:"required"`
 }
 
 // PatchReport defines model for PatchReport.
@@ -2131,12 +2371,21 @@ type ProbeResult struct {
 	KeyType string `json:"keyType"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	// Codes Single-use codes. Each one stands in for an authenticator app code once.
+	Codes []string `json:"codes"`
+}
+
 // RecoveryReport defines model for RecoveryReport.
 type RecoveryReport = proto.RecoveryReport
 
 // ReinstallRequest defines model for ReinstallRequest.
 type ReinstallRequest struct {
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// KeepLogin Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+	KeepLogin *bool `json:"keepLogin,omitempty"`
+
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login *Login `json:"login,omitempty"`
 }
 
@@ -2295,22 +2544,27 @@ type Server struct {
 	Enrollment ServerEnrollment  `json:"enrollment"`
 
 	// Exposure Hourly summary of public listeners and a few SSH and sudo flags. Null until the first collection. User lists and login addresses are not stored.
-	Exposure       *Exposure `json:"exposure,omitempty"`
-	GroupId        *int64    `json:"groupId,omitempty"`
-	GroupName      *string   `json:"groupName,omitempty"`
-	HasStoredLogin bool      `json:"hasStoredLogin"`
+	Exposure  *Exposure `json:"exposure,omitempty"`
+	GroupId   *int64    `json:"groupId,omitempty"`
+	GroupName *string   `json:"groupName,omitempty"`
+
+	// HasStoredLogin A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares.
+	HasStoredLogin bool `json:"hasStoredLogin"`
 
 	// HelperCheckedAt When the helper last said which actions it has. Null when it was never asked.
 	HelperCheckedAt *time.Time `json:"helperCheckedAt,omitempty"`
 
 	// HelperMissing Helper actions this control plane has that the installed helper does not. Reinstall the helper to add them. Empty when it has every action; actions a helper never reported are judged by the actions helpers had before they reported a list.
-	HelperMissing      *[]string      `json:"helperMissing,omitempty"`
-	HelperVersion      string         `json:"helperVersion"`
-	Host               string         `json:"host"`
-	HostKeyFingerprint string         `json:"hostKeyFingerprint"`
-	HostKeyMismatch    bool           `json:"hostKeyMismatch"`
-	HostsControlPlane  bool           `json:"hostsControlPlane"`
-	Id                 int64          `json:"id"`
+	HelperMissing      *[]string `json:"helperMissing,omitempty"`
+	HelperVersion      string    `json:"helperVersion"`
+	Host               string    `json:"host"`
+	HostKeyFingerprint string    `json:"hostKeyFingerprint"`
+	HostKeyMismatch    bool      `json:"hostKeyMismatch"`
+	HostsControlPlane  bool      `json:"hostsControlPlane"`
+	Id                 int64     `json:"id"`
+
+	// KeptLoginExpiresAt When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+	KeptLoginExpiresAt *time.Time     `json:"keptLoginExpiresAt,omitempty"`
 	LastError          string         `json:"lastError"`
 	LastSeenAt         *time.Time     `json:"lastSeenAt,omitempty"`
 	Metrics            *ServerMetrics `json:"metrics,omitempty"`
@@ -2386,6 +2640,11 @@ type ServiceList struct {
 
 // ServiceUnit defines model for ServiceUnit.
 type ServiceUnit = proto.Service
+
+// SetMcpWritesRequest defines model for SetMcpWritesRequest.
+type SetMcpWritesRequest struct {
+	Allow bool `json:"allow"`
+}
 
 // ShareAccess defines model for ShareAccess.
 type ShareAccess string
@@ -2491,7 +2750,10 @@ type Token struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	Id         int64      `json:"id"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	Name       string     `json:"name"`
+
+	// Mcp Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared.
+	Mcp  bool   `json:"mcp"`
+	Name string `json:"name"`
 
 	// Prefix The first characters of the secret, to recognise it.
 	Prefix    string     `json:"prefix"`
@@ -2502,6 +2764,40 @@ type Token struct {
 // TokenList defines model for TokenList.
 type TokenList struct {
 	Items []Token `json:"items"`
+}
+
+// TwoFactorCode defines model for TwoFactorCode.
+type TwoFactorCode struct {
+	// Code A 6-digit code from the authenticator app, or a recovery code where the operation accepts one.
+	Code string `json:"code"`
+}
+
+// TwoFactorSetup defines model for TwoFactorSetup.
+type TwoFactorSetup struct {
+	// Secret The secret in base32, for typing into an authenticator app.
+	Secret string `json:"secret"`
+
+	// Uri otpauth:// link with the secret, for a QR code.
+	Uri string `json:"uri"`
+}
+
+// TwoFactorStatus defines model for TwoFactorStatus.
+type TwoFactorStatus struct {
+	Enabled   bool       `json:"enabled"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+
+	// Pending A secret was made and not confirmed yet. Sign-in does not ask for a code.
+	Pending           bool `json:"pending"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+}
+
+// UpdateAuditSinkRequest defines model for UpdateAuditSinkRequest.
+type UpdateAuditSinkRequest struct {
+	Enabled *bool   `json:"enabled,omitempty"`
+	Name    *string `json:"name,omitempty"`
+
+	// RotateSecret webhook: replace the signing secret. The new one is returned once.
+	RotateSecret *bool `json:"rotateSecret,omitempty"`
 }
 
 // UpdateChannelRequest defines model for UpdateChannelRequest.
@@ -2555,7 +2851,7 @@ type UpdatePolicy struct {
 	MaxFailures int              `json:"maxFailures"`
 	Mode        UpdatePolicyMode `json:"mode"`
 
-	// PlanRequired An interactive update or cleanup must be an approved plan. A schedule still runs.
+	// PlanRequired Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off.
 	PlanRequired bool `json:"planRequired"`
 
 	// RebootIfRequired Reboot each server after its update when the server asks for it. Never the control plane host.
@@ -2612,6 +2908,9 @@ type VulnExceptionInput struct {
 
 // AgentToken defines model for AgentToken.
 type AgentToken = string
+
+// AuditSinkId defines model for AuditSinkId.
+type AuditSinkId = int64
 
 // ChannelId defines model for ChannelId.
 type ChannelId = int64
@@ -2800,6 +3099,12 @@ type SetRoutingJSONRequestBody = Routing
 // UpdateAlertRuleJSONRequestBody defines body for UpdateAlertRule for application/json ContentType.
 type UpdateAlertRuleJSONRequestBody = AlertRuleInput
 
+// CreateAuditSinkJSONRequestBody defines body for CreateAuditSink for application/json ContentType.
+type CreateAuditSinkJSONRequestBody = CreateAuditSinkRequest
+
+// UpdateAuditSinkJSONRequestBody defines body for UpdateAuditSink for application/json ContentType.
+type UpdateAuditSinkJSONRequestBody = UpdateAuditSinkRequest
+
 // AddCertJSONRequestBody defines body for AddCert for application/json ContentType.
 type AddCertJSONRequestBody = AddCertRequest
 
@@ -2839,6 +3144,12 @@ type AssignIncidentJSONRequestBody AssignIncidentJSONBody
 // SnoozeIncidentJSONRequestBody defines body for SnoozeIncident for application/json ContentType.
 type SnoozeIncidentJSONRequestBody = IncidentHold
 
+// AcceptInviteTokenJSONRequestBody defines body for AcceptInviteToken for application/json ContentType.
+type AcceptInviteTokenJSONRequestBody = LinkTokenRequest
+
+// PreviewInviteJSONRequestBody defines body for PreviewInvite for application/json ContentType.
+type PreviewInviteJSONRequestBody = LinkTokenRequest
+
 // LabelKeyJSONRequestBody defines body for LabelKey for application/json ContentType.
 type LabelKeyJSONRequestBody = KeyLabelRequest
 
@@ -2848,11 +3159,23 @@ type CreateMaintenanceJSONRequestBody = MaintenanceRequest
 // SwitchAccountJSONRequestBody defines body for SwitchAccount for application/json ContentType.
 type SwitchAccountJSONRequestBody = SwitchAccountRequest
 
+// ConfirmTwoFactorJSONRequestBody defines body for ConfirmTwoFactor for application/json ContentType.
+type ConfirmTwoFactorJSONRequestBody = TwoFactorCode
+
+// DisableTwoFactorJSONRequestBody defines body for DisableTwoFactor for application/json ContentType.
+type DisableTwoFactorJSONRequestBody = TwoFactorCode
+
+// RegenerateRecoveryCodesJSONRequestBody defines body for RegenerateRecoveryCodes for application/json ContentType.
+type RegenerateRecoveryCodesJSONRequestBody = TwoFactorCode
+
 // UpdateOrganizationJSONRequestBody defines body for UpdateOrganization for application/json ContentType.
 type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 
 // CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
 type CreateInviteJSONRequestBody = CreateInviteRequest
+
+// SetMcpWritesJSONRequestBody defines body for SetMcpWrites for application/json ContentType.
+type SetMcpWritesJSONRequestBody = SetMcpWritesRequest
 
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = UpdateMemberRequest
@@ -2862,6 +3185,9 @@ type CreateTeamJSONRequestBody = TeamInput
 
 // UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
 type UpdateTeamJSONRequestBody = TeamInput
+
+// SetOrganizationTwoFactorJSONRequestBody defines body for SetOrganizationTwoFactor for application/json ContentType.
+type SetOrganizationTwoFactorJSONRequestBody = OrganizationTwoFactorRequest
 
 // CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
 type CreateOrganizationJSONRequestBody = OrganizationInput
@@ -2923,7 +3249,18 @@ type ImportServerScanJSONRequestBody ImportServerScanJSONBody
 // CreateVulnExceptionJSONRequestBody defines body for CreateVulnException for application/json ContentType.
 type CreateVulnExceptionJSONRequestBody = VulnExceptionInput
 
+// FinishKeyRotationJSONRequestBody defines body for FinishKeyRotation for application/json ContentType.
+type FinishKeyRotationJSONRequestBody = KeyRotationFinish
+
+// AcceptShareLinkTokenJSONRequestBody defines body for AcceptShareLinkToken for application/json ContentType.
+type AcceptShareLinkTokenJSONRequestBody = AcceptShareTokenRequest
+
+// PreviewShareLinkJSONRequestBody defines body for PreviewShareLink for application/json ContentType.
+type PreviewShareLinkJSONRequestBody = LinkTokenRequest
+
 // AcceptShareLinkJSONRequestBody defines body for AcceptShareLink for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type AcceptShareLinkJSONRequestBody = AcceptShareRequest
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
@@ -3008,6 +3345,18 @@ type ClientInterface interface {
 	// Corresponds with GET /activity (the `ListActivity` operationId).
 	ListActivity(ctx context.Context, params *ListActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// VerifyActivity Check the account's audit hash chain (owners)
+	//
+	// Walks the chained audit rows of the account from the oldest row still
+	// kept to the newest, and recomputes each hash. Stops at the first row
+	// that does not match. This finds rows edited or deleted from the
+	// middle or the newest end of the log. Someone with write access to the
+	// database can still rewrite the whole chain; an audit export keeps an
+	// outside copy to compare against.
+	//
+	// Corresponds with GET /activity/verify (the `VerifyActivity` operationId).
+	VerifyActivity(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateAgentServerWithBody Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	//
 	// Returns HTTP 409 with code reauth_required when the browser session needs a fresh sign-in.
@@ -3087,6 +3436,44 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 	UpdateAlertRule(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAuditSinks Audit export destinations of the account (owners)
+	//
+	// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+	ListAuditSinks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAuditSinkWithBody Add an audit export destination (owners)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAuditSink Add an audit export destination (owners)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSink(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAuditSink Delete an audit export destination (owners)
+	//
+	// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+	DeleteAuditSink(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAuditSinkWithBody Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithBody(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSink(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAuthConfig How users sign in to this install
 	//
@@ -3375,14 +3762,46 @@ type ClientInterface interface {
 	// Corresponds with POST /incidents/{incidentId}/snooze (the `SnoozeIncident` operationId).
 	SnoozeIncident(ctx context.Context, incidentId IncidentId, body SnoozeIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetInvite What an invite link offers, for the signed-in user
+	// AcceptInviteTokenWithBody Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteToken(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewInviteWithBody What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInvite(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	//
 	// Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+	// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	//
 	// Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListKeys SSH key fingerprints seen in standard authorized_keys files
@@ -3447,6 +3866,58 @@ type ClientInterface interface {
 	// Corresponds with PUT /me/account (the `SwitchAccount` operationId).
 	SwitchAccount(ctx context.Context, body SwitchAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetTwoFactor Your two-factor sign-in status
+	//
+	// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+	GetTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmTwoFactorWithBody Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactor(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisableTwoFactorWithBody Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactor(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateRecoveryCodesWithBody Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodes(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	//
+	// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+	StartTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// Offboarding Keys with this name from the files a current helper has read
 	//
 	// Corresponds with GET /offboarding (the `Offboarding` operationId).
@@ -3499,6 +3970,24 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 	RevokeInvite(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMcpWritesWithBody Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWrites(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMembers Members of the current account
 	//
@@ -3571,6 +4060,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 	AddTeamMember(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOrganizationTwoFactorWithBody Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactor(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateOrganizationWithBody Create an organization; the caller becomes its owner (browser sessions only)
 	//
@@ -3865,6 +4368,13 @@ type ClientInterface interface {
 	// Corresponds with GET /servers/{serverId}/jobs (the `GetServerJobs` operationId).
 	GetServerJobs(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	//
+	// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+	//
+	// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+	DeleteKeptLogin(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ApproveKeyBaselineWithBody Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	//
 	// Takes any type of body and a specified content type.
@@ -4024,28 +4534,86 @@ type ClientInterface interface {
 	// Corresponds with GET /settings/ssh-key (the `GetSSHKey` operationId).
 	GetSSHKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+	//
+	// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+	GetKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	//
+	// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+	StartKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishKeyRotationWithBody Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotation(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RevokeShareLink Revoke a pending share link
 	//
 	// Corresponds with DELETE /share-links/{linkId} (the `RevokeShareLink` operationId).
 	RevokeShareLink(ctx context.Context, linkId int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetShareLink What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkTokenWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkToken(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewShareLinkWithBody What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLink(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	//
 	// Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLink(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithBody(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLink(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTokens Your API tokens in this account (browser sessions only)
@@ -4078,6 +4646,28 @@ type ClientInterface interface {
 // Corresponds with GET /activity (the `ListActivity` operationId).
 func (c *Client) ListActivity(ctx context.Context, params *ListActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListActivityRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// VerifyActivity Check the account's audit hash chain (owners)
+//
+// Walks the chained audit rows of the account from the oldest row still
+// kept to the newest, and recomputes each hash. Stops at the first row
+// that does not match. This finds rows edited or deleted from the
+// middle or the newest end of the log. Someone with write access to the
+// database can still rewrite the whole chain; an audit export keeps an
+// outside copy to compare against.
+//
+// Corresponds with GET /activity/verify (the `VerifyActivity` operationId).
+func (c *Client) VerifyActivity(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewVerifyActivityRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -4278,6 +4868,104 @@ func (c *Client) UpdateAlertRuleWithBody(ctx context.Context, kind string, conte
 // Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 func (c *Client) UpdateAlertRule(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateAlertRuleRequest(c.Server, kind, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAuditSinks Audit export destinations of the account (owners)
+//
+// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+func (c *Client) ListAuditSinks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAuditSinksRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAuditSinkWithBody Add an audit export destination (owners)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *Client) CreateAuditSinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAuditSinkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAuditSink Add an audit export destination (owners)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *Client) CreateAuditSink(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAuditSinkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteAuditSink Delete an audit export destination (owners)
+//
+// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+func (c *Client) DeleteAuditSink(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAuditSinkRequest(c.Server, sinkId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAuditSinkWithBody Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *Client) UpdateAuditSinkWithBody(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAuditSinkRequestWithBody(c.Server, sinkId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAuditSink Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *Client) UpdateAuditSink(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAuditSinkRequest(c.Server, sinkId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5045,9 +5733,78 @@ func (c *Client) SnoozeIncident(ctx context.Context, incidentId IncidentId, body
 	return c.Client.Do(req)
 }
 
-// GetInvite What an invite link offers, for the signed-in user
+// AcceptInviteTokenWithBody Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *Client) AcceptInviteTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptInviteTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptInviteToken Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *Client) AcceptInviteToken(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptInviteTokenRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewInviteWithBody What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *Client) PreviewInviteWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewInviteRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewInvite What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *Client) PreviewInvite(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewInviteRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetInvite What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 //
 // Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) GetInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetInviteRequest(c.Server, token)
 	if err != nil {
@@ -5060,9 +5817,10 @@ func (c *Client) GetInvite(ctx context.Context, token LinkToken, reqEditors ...R
 	return c.Client.Do(req)
 }
 
-// AcceptInvite Join the organization and switch this session to it (browser sessions only)
+// AcceptInvite Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 //
 // Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptInvite(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptInviteRequest(c.Server, token)
 	if err != nil {
@@ -5237,6 +5995,138 @@ func (c *Client) SwitchAccount(ctx context.Context, body SwitchAccountJSONReques
 	return c.Client.Do(req)
 }
 
+// GetTwoFactor Your two-factor sign-in status
+//
+// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+func (c *Client) GetTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTwoFactorRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmTwoFactorWithBody Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *Client) ConfirmTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmTwoFactor Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *Client) ConfirmTwoFactor(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmTwoFactorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisableTwoFactorWithBody Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *Client) DisableTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisableTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisableTwoFactor Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *Client) DisableTwoFactor(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisableTwoFactorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateRecoveryCodesWithBody Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *Client) RegenerateRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateRecoveryCodesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateRecoveryCodes Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *Client) RegenerateRecoveryCodes(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateRecoveryCodesRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartTwoFactor Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+//
+// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+func (c *Client) StartTwoFactor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartTwoFactorRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // Offboarding Keys with this name from the files a current helper has read
 //
 // Corresponds with GET /offboarding (the `Offboarding` operationId).
@@ -5370,6 +6260,44 @@ func (c *Client) CreateInvite(ctx context.Context, body CreateInviteJSONRequestB
 // Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 func (c *Client) RevokeInvite(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeInviteRequest(c.Server, inviteId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMcpWritesWithBody Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *Client) SetMcpWritesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMcpWritesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *Client) SetMcpWrites(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMcpWritesRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5562,6 +6490,40 @@ func (c *Client) RemoveTeamMember(ctx context.Context, teamId TeamId, userId Use
 // Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 func (c *Client) AddTeamMember(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAddTeamMemberRequest(c.Server, teamId, userId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOrganizationTwoFactorWithBody Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *Client) SetOrganizationTwoFactorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOrganizationTwoFactorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetOrganizationTwoFactor Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *Client) SetOrganizationTwoFactor(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetOrganizationTwoFactorRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6315,6 +7277,23 @@ func (c *Client) GetServerJobs(ctx context.Context, serverId ServerId, reqEditor
 	return c.Client.Do(req)
 }
 
+// DeleteKeptLogin Delete the sudo login kept for a server
+//
+// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+//
+// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+func (c *Client) DeleteKeptLogin(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteKeptLoginRequest(c.Server, serverId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ApproveKeyBaselineWithBody Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 //
 // Takes any type of body and a specified content type.
@@ -6744,6 +7723,70 @@ func (c *Client) GetSSHKey(ctx context.Context, reqEditors ...RequestEditorFn) (
 	return c.Client.Do(req)
 }
 
+// GetKeyRotation The SSH key rotation and the servers it covers (owners)
+//
+// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+func (c *Client) GetKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetKeyRotationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartKeyRotation Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+//
+// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+func (c *Client) StartKeyRotation(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartKeyRotationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishKeyRotationWithBody Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *Client) FinishKeyRotationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishKeyRotationRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishKeyRotation Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *Client) FinishKeyRotation(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishKeyRotationRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // RevokeShareLink Revoke a pending share link
 //
 // Corresponds with DELETE /share-links/{linkId} (the `RevokeShareLink` operationId).
@@ -6759,9 +7802,78 @@ func (c *Client) RevokeShareLink(ctx context.Context, linkId int64, reqEditors .
 	return c.Client.Do(req)
 }
 
-// GetShareLink What a share link offers, and which of the caller's teams can accept it
+// AcceptShareLinkTokenWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *Client) AcceptShareLinkTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptShareLinkTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AcceptShareLinkToken Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *Client) AcceptShareLinkToken(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAcceptShareLinkTokenRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewShareLinkWithBody What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *Client) PreviewShareLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewShareLinkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewShareLink What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *Client) PreviewShareLink(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewShareLinkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetShareLink What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 //
 // Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) GetShareLink(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetShareLinkRequest(c.Server, token)
 	if err != nil {
@@ -6774,11 +7886,12 @@ func (c *Client) GetShareLink(ctx context.Context, token LinkToken, reqEditors .
 	return c.Client.Do(req)
 }
 
-// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithBody Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptShareLinkWithBody(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptShareLinkRequestWithBody(c.Server, token, contentType, body)
 	if err != nil {
@@ -6791,11 +7904,12 @@ func (c *Client) AcceptShareLinkWithBody(ctx context.Context, token LinkToken, c
 	return c.Client.Do(req)
 }
 
-// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLink Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *Client) AcceptShareLink(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAcceptShareLinkRequest(c.Server, token, body)
 	if err != nil {
@@ -6916,6 +8030,33 @@ func NewListActivityRequest(server string, params *ListActivityParams) (*http.Re
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewVerifyActivityRequest constructs an http.Request for the VerifyActivity method
+func NewVerifyActivityRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/activity/verify")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -7257,6 +8398,154 @@ func NewUpdateAlertRuleRequestWithBody(server string, kind string, contentType s
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAuditSinksRequest constructs an http.Request for the ListAuditSinks method
+func NewListAuditSinksRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAuditSinkRequest calls the generic CreateAuditSink builder with application/json body
+func NewCreateAuditSinkRequest(server string, body CreateAuditSinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAuditSinkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateAuditSinkRequestWithBody constructs an http.Request for the CreateAuditSink method, with any body, and a specified content type
+func NewCreateAuditSinkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAuditSinkRequest constructs an http.Request for the DeleteAuditSink method
+func NewDeleteAuditSinkRequest(server string, sinkId AuditSinkId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sinkId", sinkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAuditSinkRequest calls the generic UpdateAuditSink builder with application/json body
+func NewUpdateAuditSinkRequest(server string, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAuditSinkRequestWithBody(server, sinkId, "application/json", bodyReader)
+}
+
+// NewUpdateAuditSinkRequestWithBody constructs an http.Request for the UpdateAuditSink method, with any body, and a specified content type
+func NewUpdateAuditSinkRequestWithBody(server string, sinkId AuditSinkId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sinkId", sinkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/audit-sinks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -8540,6 +9829,86 @@ func NewSnoozeIncidentRequestWithBody(server string, incidentId IncidentId, cont
 	return req, nil
 }
 
+// NewAcceptInviteTokenRequest calls the generic AcceptInviteToken builder with application/json body
+func NewAcceptInviteTokenRequest(server string, body AcceptInviteTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptInviteTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAcceptInviteTokenRequestWithBody constructs an http.Request for the AcceptInviteToken method, with any body, and a specified content type
+func NewAcceptInviteTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/invites/accept")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPreviewInviteRequest calls the generic PreviewInvite builder with application/json body
+func NewPreviewInviteRequest(server string, body PreviewInviteJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewInviteRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPreviewInviteRequestWithBody constructs an http.Request for the PreviewInvite method, with any body, and a specified content type
+func NewPreviewInviteRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/invites/preview")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetInviteRequest constructs an http.Request for the GetInvite method
 func NewGetInviteRequest(server string, token LinkToken) (*http.Request, error) {
 	var err error
@@ -8843,6 +10212,180 @@ func NewSwitchAccountRequestWithBody(server string, contentType string, body io.
 	return req, nil
 }
 
+// NewGetTwoFactorRequest constructs an http.Request for the GetTwoFactor method
+func NewGetTwoFactorRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConfirmTwoFactorRequest calls the generic ConfirmTwoFactor builder with application/json body
+func NewConfirmTwoFactorRequest(server string, body ConfirmTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConfirmTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewConfirmTwoFactorRequestWithBody constructs an http.Request for the ConfirmTwoFactor method, with any body, and a specified content type
+func NewConfirmTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/confirm")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDisableTwoFactorRequest calls the generic DisableTwoFactor builder with application/json body
+func NewDisableTwoFactorRequest(server string, body DisableTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDisableTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDisableTwoFactorRequestWithBody constructs an http.Request for the DisableTwoFactor method, with any body, and a specified content type
+func NewDisableTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/disable")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRegenerateRecoveryCodesRequest calls the generic RegenerateRecoveryCodes builder with application/json body
+func NewRegenerateRecoveryCodesRequest(server string, body RegenerateRecoveryCodesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRegenerateRecoveryCodesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRegenerateRecoveryCodesRequestWithBody constructs an http.Request for the RegenerateRecoveryCodes method, with any body, and a specified content type
+func NewRegenerateRecoveryCodesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/recovery-codes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewStartTwoFactorRequest constructs an http.Request for the StartTwoFactor method
+func NewStartTwoFactorRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/me/two-factor/setup")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewOffboardingRequest constructs an http.Request for the Offboarding method
 func NewOffboardingRequest(server string, params *OffboardingParams) (*http.Request, error) {
 	var err error
@@ -9107,6 +10650,46 @@ func NewRevokeInviteRequest(server string, inviteId int64) (*http.Request, error
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewSetMcpWritesRequest calls the generic SetMcpWrites builder with application/json body
+func NewSetMcpWritesRequest(server string, body SetMcpWritesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetMcpWritesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetMcpWritesRequestWithBody constructs an http.Request for the SetMcpWrites method, with any body, and a specified content type
+func NewSetMcpWritesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/org/mcp-writes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9445,6 +11028,46 @@ func NewAddTeamMemberRequest(server string, teamId TeamId, userId UserId) (*http
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewSetOrganizationTwoFactorRequest calls the generic SetOrganizationTwoFactor builder with application/json body
+func NewSetOrganizationTwoFactorRequest(server string, body SetOrganizationTwoFactorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetOrganizationTwoFactorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetOrganizationTwoFactorRequestWithBody constructs an http.Request for the SetOrganizationTwoFactor method, with any body, and a specified content type
+func NewSetOrganizationTwoFactorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/org/two-factor")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -10745,6 +12368,40 @@ func NewGetServerJobsRequest(server string, serverId ServerId) (*http.Request, e
 	return req, nil
 }
 
+// NewDeleteKeptLoginRequest constructs an http.Request for the DeleteKeptLogin method
+func NewDeleteKeptLoginRequest(server string, serverId ServerId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "serverId", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/servers/%s/kept-login", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewApproveKeyBaselineRequest calls the generic ApproveKeyBaseline builder with application/json body
 func NewApproveKeyBaselineRequest(server string, serverId ServerId, body ApproveKeyBaselineJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -11673,6 +13330,100 @@ func NewGetSSHKeyRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetKeyRotationRequest constructs an http.Request for the GetKeyRotation method
+func NewGetKeyRotationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStartKeyRotationRequest constructs an http.Request for the StartKeyRotation method
+func NewStartKeyRotationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewFinishKeyRotationRequest calls the generic FinishKeyRotation builder with application/json body
+func NewFinishKeyRotationRequest(server string, body FinishKeyRotationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFinishKeyRotationRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewFinishKeyRotationRequestWithBody constructs an http.Request for the FinishKeyRotation method, with any body, and a specified content type
+func NewFinishKeyRotationRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/settings/ssh-key/rotation/finish")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewRevokeShareLinkRequest constructs an http.Request for the RevokeShareLink method
 func NewRevokeShareLinkRequest(server string, linkId int64) (*http.Request, error) {
 	var err error
@@ -11703,6 +13454,86 @@ func NewRevokeShareLinkRequest(server string, linkId int64) (*http.Request, erro
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewAcceptShareLinkTokenRequest calls the generic AcceptShareLinkToken builder with application/json body
+func NewAcceptShareLinkTokenRequest(server string, body AcceptShareLinkTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAcceptShareLinkTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAcceptShareLinkTokenRequestWithBody constructs an http.Request for the AcceptShareLinkToken method, with any body, and a specified content type
+func NewAcceptShareLinkTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/shares/accept")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPreviewShareLinkRequest calls the generic PreviewShareLink builder with application/json body
+func NewPreviewShareLinkRequest(server string, body PreviewShareLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewShareLinkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPreviewShareLinkRequestWithBody constructs an http.Request for the PreviewShareLink method, with any body, and a specified content type
+func NewPreviewShareLinkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/shares/preview")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -11940,6 +13771,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /activity (the `ListActivity` operationId).
 	ListActivityWithResponse(ctx context.Context, params *ListActivityParams, reqEditors ...RequestEditorFn) (*ListActivityResponse, error)
 
+	// VerifyActivityWithResponse Check the account's audit hash chain (owners)
+	//
+	// Walks the chained audit rows of the account from the oldest row still
+	// kept to the newest, and recomputes each hash. Stops at the first row
+	// that does not match. This finds rows edited or deleted from the
+	// middle or the newest end of the log. Someone with write access to the
+	// database can still rewrite the whole chain; an audit export keeps an
+	// outside copy to compare against.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /activity/verify (the `VerifyActivity` operationId).
+	VerifyActivityWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*VerifyActivityResponse, error)
+
 	// CreateAgentServerWithBodyWithResponse Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 	//
 	// Returns HTTP 409 with code reauth_required when the browser session needs a fresh sign-in.
@@ -12027,6 +13872,48 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /alerts/rules/{kind} (the `UpdateAlertRule` operationId).
 	UpdateAlertRuleWithResponse(ctx context.Context, kind string, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error)
+
+	// ListAuditSinksWithResponse Audit export destinations of the account (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+	ListAuditSinksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAuditSinksResponse, error)
+
+	// CreateAuditSinkWithBodyWithResponse Add an audit export destination (owners)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error)
+
+	// CreateAuditSinkWithResponse Add an audit export destination (owners)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+	CreateAuditSinkWithResponse(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error)
+
+	// DeleteAuditSinkWithResponse Delete an audit export destination (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+	DeleteAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*DeleteAuditSinkResponse, error)
+
+	// UpdateAuditSinkWithBodyWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithBodyWithResponse(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error)
+
+	// UpdateAuditSinkWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+	UpdateAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error)
 
 	// GetAuthConfigWithResponse How users sign in to this install
 	//
@@ -12357,18 +14244,50 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /incidents/{incidentId}/snooze (the `SnoozeIncident` operationId).
 	SnoozeIncidentWithResponse(ctx context.Context, incidentId IncidentId, body SnoozeIncidentJSONRequestBody, reqEditors ...RequestEditorFn) (*SnoozeIncidentResponse, error)
 
-	// GetInviteWithResponse What an invite link offers, for the signed-in user
+	// AcceptInviteTokenWithBodyWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error)
+
+	// AcceptInviteTokenWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+	AcceptInviteTokenWithResponse(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error)
+
+	// PreviewInviteWithBodyWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error)
+
+	// PreviewInviteWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+	PreviewInviteWithResponse(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error)
+
+	// GetInviteWithResponse What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetInviteResponse, error)
 
-	// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only)
+	// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*AcceptInviteResponse, error)
 
 	// ListKeysWithResponse SSH key fingerprints seen in standard authorized_keys files
@@ -12441,6 +14360,62 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /me/account (the `SwitchAccount` operationId).
 	SwitchAccountWithResponse(ctx context.Context, body SwitchAccountJSONRequestBody, reqEditors ...RequestEditorFn) (*SwitchAccountResponse, error)
 
+	// GetTwoFactorWithResponse Your two-factor sign-in status
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+	GetTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTwoFactorResponse, error)
+
+	// ConfirmTwoFactorWithBodyWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error)
+
+	// ConfirmTwoFactorWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+	ConfirmTwoFactorWithResponse(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error)
+
+	// DisableTwoFactorWithBodyWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error)
+
+	// DisableTwoFactorWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+	DisableTwoFactorWithResponse(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error)
+
+	// RegenerateRecoveryCodesWithBodyWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error)
+
+	// RegenerateRecoveryCodesWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+	RegenerateRecoveryCodesWithResponse(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error)
+
+	// StartTwoFactorWithResponse Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+	StartTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartTwoFactorResponse, error)
+
 	// OffboardingWithResponse Keys with this name from the files a current helper has read
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12503,6 +14478,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 	RevokeInviteWithResponse(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*RevokeInviteResponse, error)
+
+	// SetMcpWritesWithBodyWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error)
+
+	// SetMcpWritesWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithResponse(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error)
 
 	// ListMembersWithResponse Members of the current account
 	//
@@ -12587,6 +14580,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /org/teams/{teamId}/members/{userId} (the `AddTeamMember` operationId).
 	AddTeamMemberWithResponse(ctx context.Context, teamId TeamId, userId UserId, reqEditors ...RequestEditorFn) (*AddTeamMemberResponse, error)
+
+	// SetOrganizationTwoFactorWithBodyWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error)
+
+	// SetOrganizationTwoFactorWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+	SetOrganizationTwoFactorWithResponse(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error)
 
 	// CreateOrganizationWithBodyWithResponse Create an organization; the caller becomes its owner (browser sessions only)
 	//
@@ -12915,6 +14922,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /servers/{serverId}/jobs (the `GetServerJobs` operationId).
 	GetServerJobsWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*GetServerJobsResponse, error)
 
+	// DeleteKeptLoginWithResponse Delete the sudo login kept for a server
+	//
+	// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+	DeleteKeptLoginWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*DeleteKeptLoginResponse, error)
+
 	// ApproveKeyBaselineWithBodyWithResponse Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13104,6 +15120,34 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /settings/ssh-key (the `GetSSHKey` operationId).
 	GetSSHKeyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSSHKeyResponse, error)
 
+	// GetKeyRotationWithResponse The SSH key rotation and the servers it covers (owners)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+	GetKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetKeyRotationResponse, error)
+
+	// StartKeyRotationWithResponse Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+	StartKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartKeyRotationResponse, error)
+
+	// FinishKeyRotationWithBodyWithResponse Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error)
+
+	// FinishKeyRotationWithResponse Retire the old SSH key (owners, recent browser sign-in)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+	FinishKeyRotationWithResponse(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error)
+
 	// RevokeShareLinkWithResponse Revoke a pending share link
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13111,25 +15155,59 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /share-links/{linkId} (the `RevokeShareLink` operationId).
 	RevokeShareLinkWithResponse(ctx context.Context, linkId int64, reqEditors ...RequestEditorFn) (*RevokeShareLinkResponse, error)
 
-	// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it
+	// AcceptShareLinkTokenWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error)
+
+	// AcceptShareLinkTokenWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+	AcceptShareLinkTokenWithResponse(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error)
+
+	// PreviewShareLinkWithBodyWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error)
+
+	// PreviewShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+	PreviewShareLinkWithResponse(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error)
+
+	// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetShareLinkWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetShareLinkResponse, error)
 
-	// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithBodyWithResponse(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error)
 
-	// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+	// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	AcceptShareLinkWithResponse(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error)
 
 	// ListTokensWithResponse Your API tokens in this account (browser sessions only)
@@ -13203,6 +15281,54 @@ func (r ListActivityResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListActivityResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type VerifyActivityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ActivityVerification
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r VerifyActivityResponse) GetJSON200() *ActivityVerification {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r VerifyActivityResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r VerifyActivityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r VerifyActivityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r VerifyActivityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r VerifyActivityResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13584,6 +15710,191 @@ func (r UpdateAlertRuleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListAuditSinksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AuditSinkList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAuditSinksResponse) GetJSON200() *AuditSinkList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListAuditSinksResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAuditSinksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAuditSinksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAuditSinksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAuditSinksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *AuditSinkResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateAuditSinkResponse) GetJSON201() *AuditSinkResult {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAuditSinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAuditSinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateAuditSinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AuditSinkResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateAuditSinkResponse) GetJSON200() *AuditSinkResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateAuditSinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateAuditSinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAuditSinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAuditSinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateAuditSinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15173,6 +17484,102 @@ func (r SnoozeIncidentResponse) ContentType() string {
 	return ""
 }
 
+type AcceptInviteTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AccountMembership
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptInviteTokenResponse) GetJSON200() *AccountMembership {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AcceptInviteTokenResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptInviteTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptInviteTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptInviteTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptInviteTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PreviewInviteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InvitePreview
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewInviteResponse) GetJSON200() *InvitePreview {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PreviewInviteResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewInviteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewInviteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewInviteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewInviteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetInviteResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -15591,6 +17998,239 @@ func (r SwitchAccountResponse) ContentType() string {
 	return ""
 }
 
+type GetTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TwoFactorStatus
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTwoFactorResponse) GetJSON200() *TwoFactorStatus {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ConfirmTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RecoveryCodes
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ConfirmTwoFactorResponse) GetJSON200() *RecoveryCodes {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ConfirmTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ConfirmTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConfirmTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConfirmTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConfirmTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DisableTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DisableTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisableTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisableTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisableTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisableTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RegenerateRecoveryCodesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RecoveryCodes
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RegenerateRecoveryCodesResponse) GetJSON200() *RecoveryCodes {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RegenerateRecoveryCodesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RegenerateRecoveryCodesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RegenerateRecoveryCodesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegenerateRecoveryCodesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RegenerateRecoveryCodesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TwoFactorSetup
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r StartTwoFactorResponse) GetJSON201() *TwoFactorSetup {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r StartTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartTwoFactorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type OffboardingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -15907,6 +18547,54 @@ func (r RevokeInviteResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RevokeInviteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetMcpWritesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Organization
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetMcpWritesResponse) GetJSON200() *Organization {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetMcpWritesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetMcpWritesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetMcpWritesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetMcpWritesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetMcpWritesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16318,6 +19006,54 @@ func (r AddTeamMemberResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AddTeamMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetOrganizationTwoFactorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Organization
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetOrganizationTwoFactorResponse) GetJSON200() *Organization {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetOrganizationTwoFactorResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetOrganizationTwoFactorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetOrganizationTwoFactorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetOrganizationTwoFactorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetOrganizationTwoFactorResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -17791,6 +20527,47 @@ func (r GetServerJobsResponse) ContentType() string {
 	return ""
 }
 
+type DeleteKeptLoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteKeptLoginResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteKeptLoginResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteKeptLoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteKeptLoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteKeptLoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ApproveKeyBaselineResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -18768,6 +21545,150 @@ func (r GetSSHKeyResponse) ContentType() string {
 	return ""
 }
 
+type GetKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetKeyRotationResponse) GetJSON200() *KeyRotation {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r StartKeyRotationResponse) GetJSON202() *KeyRotation {
+	return r.JSON202
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r StartKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r StartKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FinishKeyRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyRotation
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FinishKeyRotationResponse) GetJSON200() *KeyRotation {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r FinishKeyRotationResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FinishKeyRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FinishKeyRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FinishKeyRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FinishKeyRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RevokeShareLinkResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -18803,6 +21724,102 @@ func (r RevokeShareLinkResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RevokeShareLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AcceptShareLinkTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GroupShare
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AcceptShareLinkTokenResponse) GetJSON200() *GroupShare {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AcceptShareLinkTokenResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AcceptShareLinkTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AcceptShareLinkTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AcceptShareLinkTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AcceptShareLinkTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PreviewShareLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SharePreview
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewShareLinkResponse) GetJSON200() *SharePreview {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PreviewShareLinkResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewShareLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewShareLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewShareLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewShareLinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19055,6 +22072,26 @@ func (c *ClientWithResponses) ListActivityWithResponse(ctx context.Context, para
 	return ParseListActivityResponse(rsp)
 }
 
+// VerifyActivityWithResponse Check the account's audit hash chain (owners)
+//
+// Walks the chained audit rows of the account from the oldest row still
+// kept to the newest, and recomputes each hash. Stops at the first row
+// that does not match. This finds rows edited or deleted from the
+// middle or the newest end of the log. Someone with write access to the
+// database can still rewrite the whole chain; an audit export keeps an
+// outside copy to compare against.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /activity/verify (the `VerifyActivity` operationId).
+func (c *ClientWithResponses) VerifyActivityWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*VerifyActivityResponse, error) {
+	rsp, err := c.VerifyActivity(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseVerifyActivityResponse(rsp)
+}
+
 // CreateAgentServerWithBodyWithResponse Register an outbound server. Requires a recently signed-in space admin. The credential is shown once.
 //
 // Returns HTTP 409 with code reauth_required when the browser session needs a fresh sign-in.
@@ -19213,6 +22250,84 @@ func (c *ClientWithResponses) UpdateAlertRuleWithResponse(ctx context.Context, k
 		return nil, err
 	}
 	return ParseUpdateAlertRuleResponse(rsp)
+}
+
+// ListAuditSinksWithResponse Audit export destinations of the account (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /audit-sinks (the `ListAuditSinks` operationId).
+func (c *ClientWithResponses) ListAuditSinksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAuditSinksResponse, error) {
+	rsp, err := c.ListAuditSinks(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAuditSinksResponse(rsp)
+}
+
+// CreateAuditSinkWithBodyWithResponse Add an audit export destination (owners)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *ClientWithResponses) CreateAuditSinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error) {
+	rsp, err := c.CreateAuditSinkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAuditSinkResponse(rsp)
+}
+
+// CreateAuditSinkWithResponse Add an audit export destination (owners)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /audit-sinks (the `CreateAuditSink` operationId).
+func (c *ClientWithResponses) CreateAuditSinkWithResponse(ctx context.Context, body CreateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAuditSinkResponse, error) {
+	rsp, err := c.CreateAuditSink(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAuditSinkResponse(rsp)
+}
+
+// DeleteAuditSinkWithResponse Delete an audit export destination (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /audit-sinks/{sinkId} (the `DeleteAuditSink` operationId).
+func (c *ClientWithResponses) DeleteAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, reqEditors ...RequestEditorFn) (*DeleteAuditSinkResponse, error) {
+	rsp, err := c.DeleteAuditSink(ctx, sinkId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAuditSinkResponse(rsp)
+}
+
+// UpdateAuditSinkWithBodyWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *ClientWithResponses) UpdateAuditSinkWithBodyWithResponse(ctx context.Context, sinkId AuditSinkId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error) {
+	rsp, err := c.UpdateAuditSinkWithBody(ctx, sinkId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAuditSinkResponse(rsp)
+}
+
+// UpdateAuditSinkWithResponse Rename, turn on or off, or replace the signing secret of a destination (owners)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /audit-sinks/{sinkId} (the `UpdateAuditSink` operationId).
+func (c *ClientWithResponses) UpdateAuditSinkWithResponse(ctx context.Context, sinkId AuditSinkId, body UpdateAuditSinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAuditSinkResponse, error) {
+	rsp, err := c.UpdateAuditSink(ctx, sinkId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAuditSinkResponse(rsp)
 }
 
 // GetAuthConfigWithResponse How users sign in to this install
@@ -19826,11 +22941,65 @@ func (c *ClientWithResponses) SnoozeIncidentWithResponse(ctx context.Context, in
 	return ParseSnoozeIncidentResponse(rsp)
 }
 
-// GetInviteWithResponse What an invite link offers, for the signed-in user
+// AcceptInviteTokenWithBodyWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *ClientWithResponses) AcceptInviteTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error) {
+	rsp, err := c.AcceptInviteTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptInviteTokenResponse(rsp)
+}
+
+// AcceptInviteTokenWithResponse Join the organization and switch this session to it (browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/accept (the `AcceptInviteToken` operationId).
+func (c *ClientWithResponses) AcceptInviteTokenWithResponse(ctx context.Context, body AcceptInviteTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptInviteTokenResponse, error) {
+	rsp, err := c.AcceptInviteToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptInviteTokenResponse(rsp)
+}
+
+// PreviewInviteWithBodyWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *ClientWithResponses) PreviewInviteWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error) {
+	rsp, err := c.PreviewInviteWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewInviteResponse(rsp)
+}
+
+// PreviewInviteWithResponse What an invite link offers, for the signed-in user. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /invites/preview (the `PreviewInvite` operationId).
+func (c *ClientWithResponses) PreviewInviteWithResponse(ctx context.Context, body PreviewInviteJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewInviteResponse, error) {
+	rsp, err := c.PreviewInvite(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewInviteResponse(rsp)
+}
+
+// GetInviteWithResponse What an invite link offers, for the signed-in user. Use previewInvite, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /invites/{token} (the `GetInvite` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) GetInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetInviteResponse, error) {
 	rsp, err := c.GetInvite(ctx, token, reqEditors...)
 	if err != nil {
@@ -19839,11 +23008,13 @@ func (c *ClientWithResponses) GetInviteWithResponse(ctx context.Context, token L
 	return ParseGetInviteResponse(rsp)
 }
 
-// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only)
+// AcceptInviteWithResponse Join the organization and switch this session to it (browser sessions only). Use acceptInviteToken, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /invites/{token}/accept (the `AcceptInvite` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptInviteWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*AcceptInviteResponse, error) {
 	rsp, err := c.AcceptInvite(ctx, token, reqEditors...)
 	if err != nil {
@@ -19982,6 +23153,110 @@ func (c *ClientWithResponses) SwitchAccountWithResponse(ctx context.Context, bod
 	return ParseSwitchAccountResponse(rsp)
 }
 
+// GetTwoFactorWithResponse Your two-factor sign-in status
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/two-factor (the `GetTwoFactor` operationId).
+func (c *ClientWithResponses) GetTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTwoFactorResponse, error) {
+	rsp, err := c.GetTwoFactor(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTwoFactorResponse(rsp)
+}
+
+// ConfirmTwoFactorWithBodyWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *ClientWithResponses) ConfirmTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error) {
+	rsp, err := c.ConfirmTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmTwoFactorResponse(rsp)
+}
+
+// ConfirmTwoFactorWithResponse Turn on two-factor sign-in with a code from the new secret. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/confirm (the `ConfirmTwoFactor` operationId).
+func (c *ClientWithResponses) ConfirmTwoFactorWithResponse(ctx context.Context, body ConfirmTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmTwoFactorResponse, error) {
+	rsp, err := c.ConfirmTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmTwoFactorResponse(rsp)
+}
+
+// DisableTwoFactorWithBodyWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *ClientWithResponses) DisableTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error) {
+	rsp, err := c.DisableTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisableTwoFactorResponse(rsp)
+}
+
+// DisableTwoFactorWithResponse Turn off two-factor sign-in with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/disable (the `DisableTwoFactor` operationId).
+func (c *ClientWithResponses) DisableTwoFactorWithResponse(ctx context.Context, body DisableTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*DisableTwoFactorResponse, error) {
+	rsp, err := c.DisableTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisableTwoFactorResponse(rsp)
+}
+
+// RegenerateRecoveryCodesWithBodyWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateRecoveryCodesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateRecoveryCodesResponse(rsp)
+}
+
+// RegenerateRecoveryCodesWithResponse Replace every recovery code, with a current code or a recovery code. Browser sessions signed in within 15 minutes only.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/recovery-codes (the `RegenerateRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateRecoveryCodesWithResponse(ctx context.Context, body RegenerateRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateRecoveryCodes(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateRecoveryCodesResponse(rsp)
+}
+
+// StartTwoFactorWithResponse Make a new authenticator app secret. It is not active until confirmed. Browser sessions signed in within 15 minutes only.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/two-factor/setup (the `StartTwoFactor` operationId).
+func (c *ClientWithResponses) StartTwoFactorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartTwoFactorResponse, error) {
+	rsp, err := c.StartTwoFactor(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartTwoFactorResponse(rsp)
+}
+
 // OffboardingWithResponse Keys with this name from the files a current helper has read
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20097,6 +23372,36 @@ func (c *ClientWithResponses) RevokeInviteWithResponse(ctx context.Context, invi
 		return nil, err
 	}
 	return ParseRevokeInviteResponse(rsp)
+}
+
+// SetMcpWritesWithBodyWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *ClientWithResponses) SetMcpWritesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error) {
+	rsp, err := c.SetMcpWritesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMcpWritesResponse(rsp)
+}
+
+// SetMcpWritesWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *ClientWithResponses) SetMcpWritesWithResponse(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error) {
+	rsp, err := c.SetMcpWrites(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMcpWritesResponse(rsp)
 }
 
 // ListMembersWithResponse Members of the current account
@@ -20253,6 +23558,32 @@ func (c *ClientWithResponses) AddTeamMemberWithResponse(ctx context.Context, tea
 		return nil, err
 	}
 	return ParseAddTeamMemberResponse(rsp)
+}
+
+// SetOrganizationTwoFactorWithBodyWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *ClientWithResponses) SetOrganizationTwoFactorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error) {
+	rsp, err := c.SetOrganizationTwoFactorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOrganizationTwoFactorResponse(rsp)
+}
+
+// SetOrganizationTwoFactorWithResponse Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/two-factor (the `SetOrganizationTwoFactor` operationId).
+func (c *ClientWithResponses) SetOrganizationTwoFactorWithResponse(ctx context.Context, body SetOrganizationTwoFactorJSONRequestBody, reqEditors ...RequestEditorFn) (*SetOrganizationTwoFactorResponse, error) {
+	rsp, err := c.SetOrganizationTwoFactor(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetOrganizationTwoFactorResponse(rsp)
 }
 
 // CreateOrganizationWithBodyWithResponse Create an organization; the caller becomes its owner (browser sessions only)
@@ -20852,6 +24183,21 @@ func (c *ClientWithResponses) GetServerJobsWithResponse(ctx context.Context, ser
 	return ParseGetServerJobsResponse(rsp)
 }
 
+// DeleteKeptLoginWithResponse Delete the sudo login kept for a server
+//
+// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+func (c *ClientWithResponses) DeleteKeptLoginWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*DeleteKeptLoginResponse, error) {
+	rsp, err := c.DeleteKeptLogin(ctx, serverId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteKeptLoginResponse(rsp)
+}
+
 // ApproveKeyBaselineWithBodyWithResponse Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -21203,6 +24549,58 @@ func (c *ClientWithResponses) GetSSHKeyWithResponse(ctx context.Context, reqEdit
 	return ParseGetSSHKeyResponse(rsp)
 }
 
+// GetKeyRotationWithResponse The SSH key rotation and the servers it covers (owners)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /settings/ssh-key/rotation (the `GetKeyRotation` operationId).
+func (c *ClientWithResponses) GetKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetKeyRotationResponse, error) {
+	rsp, err := c.GetKeyRotation(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetKeyRotationResponse(rsp)
+}
+
+// StartKeyRotationWithResponse Start rotating the SSH key, or try servers that need attention again (owners, recent browser sign-in)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation (the `StartKeyRotation` operationId).
+func (c *ClientWithResponses) StartKeyRotationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*StartKeyRotationResponse, error) {
+	rsp, err := c.StartKeyRotation(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartKeyRotationResponse(rsp)
+}
+
+// FinishKeyRotationWithBodyWithResponse Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *ClientWithResponses) FinishKeyRotationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error) {
+	rsp, err := c.FinishKeyRotationWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishKeyRotationResponse(rsp)
+}
+
+// FinishKeyRotationWithResponse Retire the old SSH key (owners, recent browser sign-in)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /settings/ssh-key/rotation/finish (the `FinishKeyRotation` operationId).
+func (c *ClientWithResponses) FinishKeyRotationWithResponse(ctx context.Context, body FinishKeyRotationJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishKeyRotationResponse, error) {
+	rsp, err := c.FinishKeyRotation(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishKeyRotationResponse(rsp)
+}
+
 // RevokeShareLinkWithResponse Revoke a pending share link
 //
 // Returns a wrapper object for the known response body format(s).
@@ -21216,11 +24614,65 @@ func (c *ClientWithResponses) RevokeShareLinkWithResponse(ctx context.Context, l
 	return ParseRevokeShareLinkResponse(rsp)
 }
 
-// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it
+// AcceptShareLinkTokenWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *ClientWithResponses) AcceptShareLinkTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error) {
+	rsp, err := c.AcceptShareLinkTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptShareLinkTokenResponse(rsp)
+}
+
+// AcceptShareLinkTokenWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/accept (the `AcceptShareLinkToken` operationId).
+func (c *ClientWithResponses) AcceptShareLinkTokenWithResponse(ctx context.Context, body AcceptShareLinkTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkTokenResponse, error) {
+	rsp, err := c.AcceptShareLinkToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAcceptShareLinkTokenResponse(rsp)
+}
+
+// PreviewShareLinkWithBodyWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *ClientWithResponses) PreviewShareLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error) {
+	rsp, err := c.PreviewShareLinkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewShareLinkResponse(rsp)
+}
+
+// PreviewShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. The token travels in the body, not the path.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares/preview (the `PreviewShareLink` operationId).
+func (c *ClientWithResponses) PreviewShareLinkWithResponse(ctx context.Context, body PreviewShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewShareLinkResponse, error) {
+	rsp, err := c.PreviewShareLink(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewShareLinkResponse(rsp)
+}
+
+// GetShareLinkWithResponse What a share link offers, and which of the caller's teams can accept it. Use previewShareLink, which keeps the token out of the path.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /shares/{token} (the `GetShareLink` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) GetShareLinkWithResponse(ctx context.Context, token LinkToken, reqEditors ...RequestEditorFn) (*GetShareLinkResponse, error) {
 	rsp, err := c.GetShareLink(ctx, token, reqEditors...)
 	if err != nil {
@@ -21229,11 +24681,13 @@ func (c *ClientWithResponses) GetShareLinkWithResponse(ctx context.Context, toke
 	return ParseGetShareLinkResponse(rsp)
 }
 
-// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithBodyWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptShareLinkWithBodyWithResponse(ctx context.Context, token LinkToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error) {
 	rsp, err := c.AcceptShareLinkWithBody(ctx, token, contentType, body, reqEditors...)
 	if err != nil {
@@ -21242,11 +24696,12 @@ func (c *ClientWithResponses) AcceptShareLinkWithBodyWithResponse(ctx context.Co
 	return ParseAcceptShareLinkResponse(rsp)
 }
 
-// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only)
+// AcceptShareLinkWithResponse Add the shared group to one of your teams (you must be an owner or admin there; browser sessions only). Use acceptShareLinkToken, which keeps the token out of the path.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /shares/{token}/accept (the `AcceptShareLink` operationId).
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (c *ClientWithResponses) AcceptShareLinkWithResponse(ctx context.Context, token LinkToken, body AcceptShareLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*AcceptShareLinkResponse, error) {
 	rsp, err := c.AcceptShareLink(ctx, token, body, reqEditors...)
 	if err != nil {
@@ -21323,6 +24778,39 @@ func ParseListActivityResponse(rsp *http.Response) (*ListActivityResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ActivityList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseVerifyActivityResponse parses an HTTP response from a VerifyActivityWithResponse call
+func ParseVerifyActivityResponse(rsp *http.Response) (*VerifyActivityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &VerifyActivityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ActivityVerification
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -21585,6 +25073,134 @@ func ParseUpdateAlertRuleResponse(rsp *http.Response) (*UpdateAlertRuleResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest AlertRule
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAuditSinksResponse parses an HTTP response from a ListAuditSinksWithResponse call
+func ParseListAuditSinksResponse(rsp *http.Response) (*ListAuditSinksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAuditSinksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AuditSinkList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAuditSinkResponse parses an HTTP response from a CreateAuditSinkWithResponse call
+func ParseCreateAuditSinkResponse(rsp *http.Response) (*CreateAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AuditSinkResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAuditSinkResponse parses an HTTP response from a DeleteAuditSinkWithResponse call
+func ParseDeleteAuditSinkResponse(rsp *http.Response) (*DeleteAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAuditSinkResponse parses an HTTP response from a UpdateAuditSinkWithResponse call
+func ParseUpdateAuditSinkResponse(rsp *http.Response) (*UpdateAuditSinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAuditSinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AuditSinkResult
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -22696,6 +26312,72 @@ func ParseSnoozeIncidentResponse(rsp *http.Response) (*SnoozeIncidentResponse, e
 	return response, nil
 }
 
+// ParseAcceptInviteTokenResponse parses an HTTP response from a AcceptInviteTokenWithResponse call
+func ParseAcceptInviteTokenResponse(rsp *http.Response) (*AcceptInviteTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptInviteTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AccountMembership
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewInviteResponse parses an HTTP response from a PreviewInviteWithResponse call
+func ParsePreviewInviteResponse(rsp *http.Response) (*PreviewInviteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewInviteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InvitePreview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetInviteResponse parses an HTTP response from a GetInviteWithResponse call
 func ParseGetInviteResponse(rsp *http.Response) (*GetInviteResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -22985,6 +26667,167 @@ func ParseSwitchAccountResponse(rsp *http.Response) (*SwitchAccountResponse, err
 	return response, nil
 }
 
+// ParseGetTwoFactorResponse parses an HTTP response from a GetTwoFactorWithResponse call
+func ParseGetTwoFactorResponse(rsp *http.Response) (*GetTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TwoFactorStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConfirmTwoFactorResponse parses an HTTP response from a ConfirmTwoFactorWithResponse call
+func ParseConfirmTwoFactorResponse(rsp *http.Response) (*ConfirmTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConfirmTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RecoveryCodes
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisableTwoFactorResponse parses an HTTP response from a DisableTwoFactorWithResponse call
+func ParseDisableTwoFactorResponse(rsp *http.Response) (*DisableTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisableTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRegenerateRecoveryCodesResponse parses an HTTP response from a RegenerateRecoveryCodesWithResponse call
+func ParseRegenerateRecoveryCodesResponse(rsp *http.Response) (*RegenerateRecoveryCodesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegenerateRecoveryCodesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RecoveryCodes
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartTwoFactorResponse parses an HTTP response from a StartTwoFactorWithResponse call
+func ParseStartTwoFactorResponse(rsp *http.Response) (*StartTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TwoFactorSetup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseOffboardingResponse parses an HTTP response from a OffboardingWithResponse call
 func ParseOffboardingResponse(rsp *http.Response) (*OffboardingResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -23195,6 +27038,39 @@ func ParseRevokeInviteResponse(rsp *http.Response) (*RevokeInviteResponse, error
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetMcpWritesResponse parses an HTTP response from a SetMcpWritesWithResponse call
+func ParseSetMcpWritesResponse(rsp *http.Response) (*SetMcpWritesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetMcpWritesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Organization
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -23476,6 +27352,39 @@ func ParseAddTeamMemberResponse(rsp *http.Response) (*AddTeamMemberResponse, err
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Team
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetOrganizationTwoFactorResponse parses an HTTP response from a SetOrganizationTwoFactorWithResponse call
+func ParseSetOrganizationTwoFactorResponse(rsp *http.Response) (*SetOrganizationTwoFactorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetOrganizationTwoFactorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Organization
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -24504,6 +28413,35 @@ func ParseGetServerJobsResponse(rsp *http.Response) (*GetServerJobsResponse, err
 	return response, nil
 }
 
+// ParseDeleteKeptLoginResponse parses an HTTP response from a DeleteKeptLoginWithResponse call
+func ParseDeleteKeptLoginResponse(rsp *http.Response) (*DeleteKeptLoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteKeptLoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseApproveKeyBaselineResponse parses an HTTP response from a ApproveKeyBaselineWithResponse call
 func ParseApproveKeyBaselineResponse(rsp *http.Response) (*ApproveKeyBaselineResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -25179,6 +29117,105 @@ func ParseGetSSHKeyResponse(rsp *http.Response) (*GetSSHKeyResponse, error) {
 	return response, nil
 }
 
+// ParseGetKeyRotationResponse parses an HTTP response from a GetKeyRotationWithResponse call
+func ParseGetKeyRotationResponse(rsp *http.Response) (*GetKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyRotation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartKeyRotationResponse parses an HTTP response from a StartKeyRotationWithResponse call
+func ParseStartKeyRotationResponse(rsp *http.Response) (*StartKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest KeyRotation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFinishKeyRotationResponse parses an HTTP response from a FinishKeyRotationWithResponse call
+func ParseFinishKeyRotationResponse(rsp *http.Response) (*FinishKeyRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FinishKeyRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyRotation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseRevokeShareLinkResponse parses an HTTP response from a RevokeShareLinkWithResponse call
 func ParseRevokeShareLinkResponse(rsp *http.Response) (*RevokeShareLinkResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -25195,6 +29232,72 @@ func ParseRevokeShareLinkResponse(rsp *http.Response) (*RevokeShareLinkResponse,
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAcceptShareLinkTokenResponse parses an HTTP response from a AcceptShareLinkTokenWithResponse call
+func ParseAcceptShareLinkTokenResponse(rsp *http.Response) (*AcceptShareLinkTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AcceptShareLinkTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupShare
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewShareLinkResponse parses an HTTP response from a PreviewShareLinkWithResponse call
+func ParsePreviewShareLinkResponse(rsp *http.Response) (*PreviewShareLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewShareLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SharePreview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

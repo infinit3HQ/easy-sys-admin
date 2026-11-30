@@ -8,7 +8,7 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 - `cmd/esa-helper`: entry point for the helper. Parses flags, maps actions to `hostops`, prints one envelope. `dispatch.go` is the SSH forced command.
 - `internal/api`: serves `/api/v1`. `Handlers` implements the generated `StrictServerInterface` on top of `fleet`. `api.gen.go` is generated.
 - `internal/apiclient`: typed API client for the CLI. `client.gen.go` is generated.
-- `internal/auth`: password, OIDC, and dev sign-in, sessions, bearer tokens, rate limiter. Turns requests into `fleet.Actor`.
+- `internal/auth`: password, OIDC, and dev sign-in, the two-factor code step, sessions, bearer tokens, rate limiter. Turns requests into `fleet.Actor`.
 - `internal/cli`: the cobra command tree: `serve`, `healthcheck`, `login`, `logout`, `status`, `servers`, `groups`, `runs`, `alerts`.
 - `internal/config`: reads and validates `ESA_*` environment variables.
 - `internal/crypto`: AES-256-GCM for secrets at rest, keyed by `ESA_MASTER_KEY`, with key rotation.
@@ -20,6 +20,7 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 - `internal/password`: argon2id hashing.
 - `internal/remote`: SSH to managed servers with a pinned host key, helper install, connection pool.
 - `internal/server`: wires store, fleet, auth, API, and background jobs behind one HTTP server.
+- `internal/totp`: RFC 6238 one-time codes for two-factor sign-in.
 - `internal/store`: PostgreSQL through GORM. Models, migrations, queries. Only `fleet` and `auth` use it.
 - `internal/version`: version and commit, set with `-ldflags`.
 
@@ -46,13 +47,14 @@ This Go module builds the control plane (`esa serve`), the `esa` CLI, `esa-helpe
 
 - Write an audit entry for every change: `s.audit(ctx, q, a, "thing.verb", target, detail)`.
 - When the change lands in another account through a share, use `s.auditOn(ctx, q, a, ownerID, ...)`. It writes to the owner and keeps a copy in the actor's account.
-- Inside a transaction, pass its `*store.Queries` so the entry commits with the change.
+- Inside a transaction, pass its `*store.Queries` so the entry commits with the change. `store.InTx` adds the entries to the account's hash chain just before the commit.
+- Write audit rows only through `s.audit` and `s.auditOn` (`store.InsertAudit`). A row inserted any other way is not in the hash chain and `VerifyAudit` reports it.
 - Keep `detail` small and free of secrets.
 
 ## Secrets
 
 - Never log secrets, tokens, passwords, private keys, or full request bodies.
-- Log paths through `api.RedactPath`. Enroll, invite, and share tokens sit in URL paths.
+- Log paths through `api.RedactPath`. Enroll tokens sit in URL paths, and so do invite and share tokens of links issued before they moved to the URL fragment. New invite and share links send the token in a request body.
 - Store tokens and link secrets as hashes (`randomToken`, `hashToken`). Store credentials sealed with `crypto`.
 - Never return a saved password or private key from the API.
 
@@ -99,11 +101,13 @@ These are enforced in `hostops` and pinned by `hostops/safety_test.go`. Do not w
 - Protected containers (default prefixes `traefik`, `authentik`, `portainer`, `crowdsec`, or the server's own list) need `--confirm <exact name>` for actions and updates. Compose project and service names count as names.
 - `container-update` refuses containers not managed by docker compose.
 - `authorized_keys` reading skips FIFOs and symlinks.
+- `set-control-key` writes only `proto.ControlKeyFile`. It takes one or two keys, each the base64 data of an ssh-ed25519 key checked for its wire format, and builds every line with `proto.ControlKeyLine`, so the forced command, `restrict`, and the comment never come from input. It refuses a home, `.ssh`, or key file that is a link, not owned by root, or writable by group or others, and writes through a temporary file in the same directory with `O_EXCL`, fsync, and rename. The outbound agent refuses it.
 - `/etc/shadow` is read only to classify a password as locked, empty, or set. The hash is not returned, logged, or stored.
 - An authorized key's `command=` text is not returned. `from=` is. fail2ban jail names are checked before they are passed to `fail2ban-client`. CrowdSec decision addresses are counted and not returned.
 - Sudoers reads are regular files under `/etc/sudoers` and `/etc/sudoers.d` only. No symlink, no FIFO, size capped, and `#include` paths outside that directory are not followed.
 - A server whose host key changed gets no work until someone accepts the new key.
 - Reboot runs started by a schedule skip the server that hosts the control plane. The reboot after an update always skips it.
+- A reboot run that comes through MCP is refused in `prepareRun`, also from an approved plan and when the account allows changes through MCP.
 
 ## Tests
 

@@ -25,7 +25,7 @@ Accept the new key in the board only after you have compared that fingerprint. U
 
 ## A password account cannot sign in
 
-When system mail is configured, a password account stays closed until you open the confirmation link. Check the mailbox, including spam. Google sign-in does not use that link.
+When system mail is configured, a password account stays closed until you open the confirmation link and choose a password there. Check the mailbox, including spam. Google sign-in does not use that link.
 
 If mail is not configured, a password sign-up for an address that already uses Google is refused. Sign in with Google.
 
@@ -61,4 +61,4 @@ On the hosted beta each space holds 10 servers, 20 in total. Deleting a server f
 
 ## Reinstalling the helper asks for a login
 
-A server added with the one-time command does not keep a sudo login. Reinstall asks you to type one. A server added with "keep login" can reuse the stored login. Only an owner can keep a login.
+A server added with the one-time command does not keep a sudo login. Reinstall asks you to type one. A server added with "keep login" can reuse the stored login until it expires (`ESA_KEPT_LOGIN_TTL`, 24 hours by default). Only an owner can keep a login.

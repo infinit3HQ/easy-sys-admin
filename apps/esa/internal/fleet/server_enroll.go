@@ -168,7 +168,7 @@ func (s *Service) EnrollScript(ctx context.Context, token string) (string, error
 	if err != nil {
 		return "", err
 	}
-	k, err := s.accountKey(ctx, tok.AccountID)
+	k, err := s.newestLoginKey(ctx, tok.AccountID)
 	if err != nil {
 		return "", err
 	}
@@ -188,7 +188,9 @@ func (s *Service) EnrollScript(ctx context.Context, token string) (string, error
 
 // enrollScript renders the enroll script. The body is one function called
 // on the last line, so a download cut short runs nothing. sums maps GOARCH
-// to the helper's SHA-256; the helper is checked before it is installed.
+// to the helper's SHA-256; the helper is checked against it, and against
+// ESA_HELPER_SHA256 when the person running the script sets it, before it
+// is installed.
 func enrollScript(base, install string, sums map[string]string) string {
 	return `#!/bin/sh
 # easy-sys-admin enroll script. It installs esa-helper and lets the esa
@@ -212,6 +214,12 @@ trap 'rm -rf "$dir"' EXIT
 curl -fsSL "$base/helper?arch=$arch" -o "$dir/esa-helper"
 got=$(sha "$dir/esa-helper")
 [ "$got" = "$want" ] || { echo "esa: the downloaded helper does not match its checksum; nothing was installed" >&2; exit 1; }
+# The checksum above comes from the same control plane as the helper. To pin
+# a value that does not, set ESA_HELPER_SHA256 to the hash for this
+# architecture from a signed GitHub release.
+pin=$(printf '%s' "${ESA_HELPER_SHA256:-}" | tr 'A-F' 'a-f')
+[ -z "$pin" ] || [ "$got" = "$pin" ] || { echo "esa: the downloaded helper does not match ESA_HELPER_SHA256; nothing was installed" >&2; exit 1; }
+echo "esa: helper sha256 $got"
 cat > "$dir/install.sh" <<'ESA_INSTALL'
 ` + install + `ESA_INSTALL
 sh "$dir/install.sh" "$dir/esa-helper"
@@ -274,7 +282,10 @@ func (s *Service) CompleteEnrollment(ctx context.Context, token, hostKey string)
 		res = tx.Model(&store.Server{}).Where("id = ? AND enrollment <> 'ready'", srv.ID).Updates(map[string]any{
 			"host_key": remote.MarshalKey(k), "host_key_fingerprint": remote.Fingerprint(k),
 			"host_key_accepted_by": tok.CreatedBy, "host_key_accepted_at": now,
-			"enrollment": "ready", "updated_at": now,
+			// The script may have been downloaded before a key rotation
+			// started, so which login key it installed is not known. A
+			// running rotation moves the server to the new key.
+			"enrollment": "ready", "login_key_fingerprint": "", "key_rotation_note": "", "updated_at": now,
 		})
 		if res.Error != nil {
 			return res.Error

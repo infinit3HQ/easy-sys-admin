@@ -8,7 +8,9 @@ import (
 )
 
 // PruneAudit deletes audit rows older than the install retention. Zero
-// retention keeps every row. The ledger of this prune is a different table,
+// retention keeps every row. Times only grow along an account's hash chain,
+// so the delete removes the oldest end of each chain and VerifyAudit still
+// passes. The ledger of this prune is a different table,
 // and the audit row for the prune is written after the delete.
 func (s *Service) PruneAudit(ctx context.Context) {
 	if s.auditRetention <= 0 {
@@ -26,7 +28,7 @@ func (s *Service) PruneAudit(ctx context.Context) {
 	var deleted int64
 	for deleted < 100000 {
 		res := s.db.WithContext(ctx).Exec(
-			`DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE created_at < ? ORDER BY created_at LIMIT 1000)`,
+			`DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE created_at < ? ORDER BY created_at, id LIMIT 1000)`,
 			cutoff,
 		)
 		if res.Error != nil || res.RowsAffected == 0 {
