@@ -152,14 +152,26 @@ func (h *Handlers) ReinstallHelper(ctx context.Context, req ReinstallHelperReque
 		return nil, err
 	}
 	var login *remote.LoginAuth
+	keep := false
 	if req.Body != nil {
-		login = toLogin(req.Body.Login)
+		login, keep = toLogin(req.Body.Login), deref(req.Body.KeepLogin)
 	}
-	v, err := h.fleet.ReinstallHelper(ctx, a, req.ServerId, login)
+	v, err := h.fleet.ReinstallHelper(ctx, a, req.ServerId, login, keep)
 	if err != nil {
 		return nil, err
 	}
 	return ReinstallHelper200JSONResponse(toServer(v)), nil
+}
+
+func (h *Handlers) DeleteKeptLogin(ctx context.Context, req DeleteKeptLoginRequestObject) (DeleteKeptLoginResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.fleet.DeleteKeptLogin(ctx, a, req.ServerId); err != nil {
+		return nil, err
+	}
+	return DeleteKeptLogin204Response{}, nil
 }
 
 var windows = map[GetServerMetricsParamsWindow]time.Duration{

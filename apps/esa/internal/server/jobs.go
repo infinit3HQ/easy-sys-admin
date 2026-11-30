@@ -12,7 +12,9 @@ import (
 
 // startJobs launches the control plane's background loops.
 //
-//	every minute   poll servers, resume a run whose worker is gone, start due scheduled runs
+//	every 30 s     send new audit rows to audit export destinations
+//	every minute   poll servers, resume a run whose worker is gone, start due scheduled runs,
+//	               delete expired kept sudo logins
 //	every hour     roll up metrics, delete expired sessions, send the Monday summary
 //	every 12 hours check TLS certificates
 func startJobs(ctx context.Context, fl *fleet.Service, sessions *auth.Sessions, log *slog.Logger) {
@@ -20,7 +22,9 @@ func startJobs(ctx context.Context, fl *fleet.Service, sessions *auth.Sessions, 
 	go every(ctx, log, "agent receipts", time.Minute, time.Minute, fl.PruneAgentTasks)
 	go every(ctx, log, "poll", time.Minute, 5*time.Second, fl.PollAll)
 	go every(ctx, log, "resume", time.Minute, 20*time.Second, fl.ResumeRuns)
+	go every(ctx, log, "key rotation", time.Minute, 25*time.Second, fl.ResumeKeyRotations)
 	go every(ctx, log, "deliver", time.Minute, 10*time.Second, fl.DrainDeliveries)
+	go every(ctx, log, "audit export", 30*time.Second, 25*time.Second, fl.DeliverAuditExports)
 	go every(ctx, log, "schedule", time.Minute, 15*time.Second, fl.Tick)
 	go every(ctx, log, "rollup", time.Hour, 2*time.Minute, fl.Rollup)
 	go every(ctx, log, "sessions", time.Hour, time.Minute, sessions.CleanupExpired)
@@ -30,6 +34,7 @@ func startJobs(ctx context.Context, fl *fleet.Service, sessions *auth.Sessions, 
 	go every(ctx, log, "certs", 12*time.Hour, 3*time.Minute, fl.CheckCerts)
 	go every(ctx, log, "audit", time.Hour, 4*time.Minute, fl.PruneAudit)
 	go every(ctx, log, "reports", time.Hour, 5*time.Minute, fl.PruneReports)
+	go every(ctx, log, "kept logins", time.Minute, 50*time.Second, fl.ExpireKeptLogins)
 }
 
 // every runs fn after delay and then on each interval. A panic in one run

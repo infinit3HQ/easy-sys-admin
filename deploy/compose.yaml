@@ -66,6 +66,7 @@ services:
       ESA_MAX_SERVERS_PER_ACCOUNT: ${ESA_MAX_SERVERS_PER_ACCOUNT:-}
       # true on the hosted beta. Unset or false leaves the self-host caps.
       ESA_BETA_LIMITS: ${ESA_BETA_LIMITS:-}
+      ESA_KEPT_LOGIN_TTL: ${ESA_KEPT_LOGIN_TTL:-}
       ESA_AUDIT_RETENTION: ${ESA_AUDIT_RETENTION:-}
       ESA_AUDIT_HOLD_UNTIL: ${ESA_AUDIT_HOLD_UNTIL:-}
       ESA_REPORT_RETENTION: ${ESA_REPORT_RETENTION:-}

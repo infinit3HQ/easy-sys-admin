@@ -11,7 +11,7 @@ The install script (`remote.InstallScript`) is the same for both enrollment path
 | User `esa`                               | system user      | The login the control plane uses. Comment `easy-sys-admin control plane`, shell `/bin/sh`, password field `*`. |
 | `/var/lib/esa-home`                      | `root:root` 0755 | The `esa` home. Root owns it, so `esa` cannot write there.                                                     |
 | `/var/lib/esa-home/.ssh`                 | `root:root` 0755 | Recreated on every install.                                                                                    |
-| `/var/lib/esa-home/.ssh/authorized_keys` | `root:root` 0644 | One line: the account's key with a forced command.                                                             |
+| `/var/lib/esa-home/.ssh/authorized_keys` | `root:root` 0644 | One line: the account's key with a forced command. Two lines for a moment during a key rotation.               |
 | `/usr/local/lib/esa/esa-helper`          | `root:root` 0755 | The helper binary.                                                                                             |
 | `/etc/sudoers.d/esa`                     | `root:root` 0440 | The only sudo rule for `esa`.                                                                                  |
 | `/var/lib/esa`                           | `root:root` 0750 | Helper state, for example upgrade results.                                                                     |
@@ -20,13 +20,39 @@ The password field `*` is not a valid password but, unlike `!`, does not lock ke
 
 ### The SSH key
 
-Each account has one ed25519 key pair, created on first use. The private key is sealed in the database. The `authorized_keys` line is:
+Each account has one ed25519 key pair, created on first use. The private key is sealed in the database. An owner can rotate it (see below). The `authorized_keys` line is:
 
 ```
 restrict,command="/usr/local/lib/esa/esa-helper ssh-dispatch" ssh-ed25519 AAAA... esa-control-plane
 ```
 
 `restrict` turns off port, agent, and X11 forwarding and pty allocation. The forced command means sshd runs `esa-helper ssh-dispatch` as the `esa` user whatever command the client asked for.
+
+#### Rotating the key
+
+An owner can replace the key from Settings > Control plane SSH key. The owner must have signed in to the web app within the last 15 minutes; API and MCP tokens cannot rotate it. The code is in `apps/esa/internal/fleet/keyrotation.go`.
+
+1. esa makes a new ed25519 key pair, seals it, and keeps it as the pending key next to the current one (`account_login_keys`).
+2. For each SSH server of the account that has finished enrollment, eight at a time:
+   - it asks `esa-helper version` and stops for this server if the helper does not list `set-control-key`;
+   - it calls `set-control-key` over the current connection with the old and the new key;
+   - it opens a new connection that offers only the new key, with the pinned host key, and runs `esa-helper version`;
+   - it calls `set-control-key` again with the new key alone.
+3. It records on the server row which key the server has. A server that cannot be reached, has a changed host key, has an old helper, or does not let the new key in gets a note and keeps the old key. In the last case it keeps both keys.
+4. Try again runs step 2 for those servers. Reinstalling the helper also fixes a server, because a reinstall installs the newest key.
+5. Finish makes the new key the only login key. It is refused while a server has not got the new key, unless the owner forces it. After a forced finish, esa no longer offers the old key, so those servers cannot be reached until their helper is reinstalled with a sudo login. Their note says so.
+
+During a rotation esa offers each server the key it is known to have first and the other key second, so a server is reached whichever key it has. A restart in the middle of a server is safe: each step can run again, and a background job resumes servers that have neither the new key nor a note once a minute. One control plane process works on an account's rotation at a time, under a PostgreSQL advisory lock, and finishing waits for that lock. Every control plane reads the keys from the database on each connection, so they agree on which key to use.
+
+Outbound servers do not log in with this key and are skipped. The original account key keeps signing outbound agent commands, because agents pin it (see [outbound-agent.md](outbound-agent.md)), so it stays in the database after a rotation. A rotated key that is later replaced is deleted.
+
+Enrollment commands, new servers added with a sudo login, reinstalls, and the key shown on the settings page always use the newest key, which is the pending key during a rotation. An enroll command downloaded before a rotation started installs the old key; if the rotation is finished before that server enrolls, reinstall its helper.
+
+#### Why set-control-key does not widen the key
+
+`set-control-key --keys KEY[,KEY]` takes one or two keys, each only the 68-character base64 data of an ssh-ed25519 public key. The helper checks the wire format (type `ssh-ed25519`, 32 key bytes) and builds every line itself, with the same `restrict,command="/usr/local/lib/esa/esa-helper ssh-dispatch"` options and `esa-control-plane` comment as the install script. No option, comment, other key type, or path comes from the caller. So whoever holds the esa key can use it only to replace that key with keys that are limited in the same way: they still reach only `ssh-dispatch` and the helper's fixed actions. They could lock esa out, which `uninstall` already allows.
+
+It writes only `/var/lib/esa-home/.ssh/authorized_keys`. The home, `.ssh`, and the file must not be symbolic links, must be owned by root, and must not be writable by group or others, as the install script leaves them; anything else is refused. It writes `authorized_keys.esa-new` in the same directory (any old file of that name, or a link, is removed first and the new one is created with `O_EXCL`), gives it the old file's owner and mode 0644, syncs it, renames it over the key file, and syncs the directory. The esa user cannot write any of these paths. The outbound agent refuses this action.
 
 ### The sudo rule
 
@@ -62,7 +88,7 @@ Both paths need the admin role (and the `admin` scope for an API token). An acco
 | What you do        | Paste one command on the server                                                    | Give esa a user and password or private key that can use sudo |
 | Who connects first | The server calls esa over HTTPS                                                    | esa connects to the server over SSH                           |
 | Host key           | Reported by the script, then confirmed by esa over SSH                             | Read by esa first, compared and accepted by you               |
-| Login stored       | Never                                                                              | Only with `keepLogin`, which only owners can set              |
+| Login stored       | Never                                                                              | Only with `keepLogin` (owners only), until it expires         |
 | Needs              | `ESA_PUBLIC_URL` on https (or a loopback address), `curl`, `sha256sum` or `shasum` | SSH access with a sudo-capable login                          |
 
 ### Path A: the enroll command
@@ -87,7 +113,7 @@ The script:
 
 1. Wraps everything in one function called on the last line, so a download cut short runs nothing.
 2. Picks the architecture from `uname -m`. The expected SHA-256 of each helper is written into the script.
-3. Downloads the helper into a private `mktemp -d` directory and checks its SHA-256. A mismatch stops before anything is installed.
+3. Downloads the helper into a private `mktemp -d` directory and checks its SHA-256. When `ESA_HELPER_SHA256` is set, the helper must match it as well. A mismatch stops before anything is installed. The script prints the hash it got.
 4. Runs the install script.
 5. Reads `/etc/ssh/ssh_host_ed25519_key.pub`, or the ECDSA key if there is no ed25519 key, and posts it to `/complete`.
 
@@ -103,7 +129,41 @@ This path is in `apps/esa/internal/fleet/server_add.go`.
 
 The whole install has 5 minutes. Probing and adding are each limited to 20 calls per minute per account.
 
-The login is used for this install and then discarded. With `keepLogin`, which only owners can set, it is sealed with `ESA_MASTER_KEY` into `server_credentials` and used for later helper reinstalls.
+The login is used for this install and then discarded. With `keepLogin`, which only owners can set, it is sealed with `ESA_MASTER_KEY` into `server_credentials` and used for later helper reinstalls. Anyone with the database and `ESA_MASTER_KEY` can use a kept login as root on the server, so it expires after `ESA_KEPT_LOGIN_TTL` (default `24h`) and is then deleted. An admin can delete it sooner on the server's settings tab. See [security.md](security.md#kept-sudo-logins).
+
+### Checking the helper against a signed release
+
+The SHA-256 written into the enroll script comes from the same control plane that serves the helper. It catches a download that was cut short or changed on the way, but it cannot show that the helper is a released build. A control plane that is already compromised can serve any script it likes, including one that skips every check. Servers are not expected to have cosign, so a check on the server cannot do better than this on its own.
+
+Each GitHub release attaches the helper for both architectures with a Sigstore bundle (see [deployment.md](deployment.md#verify-a-release)). To install only a helper you verified yourself:
+
+1. Find the release your control plane runs. The web footer shows the version. A pin only works when the control plane runs that released image unchanged. A control plane built from source, or from a newer `main` commit, serves a different helper, and the pin refuses it.
+2. On a workstation with cosign, download and verify the helper for the server's architecture, then print its hash:
+
+   ```sh
+   repo=infinit3HQ/easy-sys-admin
+   tag=v1.2.3
+   gh release download "$tag" --repo "$repo" --pattern 'esa-helper-linux-amd64*'
+   cosign verify-blob esa-helper-linux-amd64 \
+     --bundle esa-helper-linux-amd64.sigstore.json \
+     --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/main" \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   sha256sum esa-helper-linux-amd64
+   ```
+
+3. On the server, save the enroll script instead of piping it into a shell, and read it. Check that it downloads only from your esa address and that it compares the helper with `ESA_HELPER_SHA256`. Fetching the script does not use up the token.
+
+   ```sh
+   curl -fsSL https://esa.example.com/enroll/enr_... -o esa-enroll.sh
+   less esa-enroll.sh
+   sudo ESA_HELPER_SHA256=<hash from step 2> sh esa-enroll.sh
+   ```
+
+Reading the saved script is what makes the pin worth anything: the script you read is the one that runs. Piping it with the variable set (`curl ... | sudo ESA_HELPER_SHA256=... sh`) still catches a swapped helper behind an honest script, but not a script that ignores the variable.
+
+The same check works after the fact for either path, and after a reinstall: run `sha256sum /usr/local/lib/esa/esa-helper` on the server and compare it with the release's signed `SHA256SUMS`. A self-hosted install can also verify the control plane image digest with `cosign verify` before it deploys; the helpers inside a signed image are the release files.
+
+The control plane does not verify bundles itself at startup. That would need [sigstore-go](https://github.com/sigstore/sigstore-go), which brings 19 direct and 59 indirect Go modules, and a control plane checking files from its own image proves nothing a compromised image could not fake.
 
 ### After either path
 
@@ -158,6 +218,7 @@ An admin of the owning account accepts the new key on the server page. The reque
 | `container --name C --action start\|stop\|restart [--confirm NAME]`                   | Acts on one container.                                                                                                                                                                                                                                                            |
 | `container-update --name C [--confirm NAME]`                                          | Pulls a compose service's image and recreates that service.                                                                                                                                                                                                                       |
 | `reboot`                                                                              | Reboots in 5 seconds.                                                                                                                                                                                                                                                             |
+| `set-control-key --keys KEY[,KEY]`                                                    | Replaces the `esa` user's `authorized_keys` with one or two ssh-ed25519 keys, each with the fixed forced-command line. Used by SSH key rotation; see [Rotating the key](#rotating-the-key).                                                                                       |
 | `uninstall`                                                                           | Removes the `esa` user, its sudo rule, and the helper in 5 seconds.                                                                                                                                                                                                               |
 
 ## Safety rules
@@ -233,7 +294,7 @@ systemd-run --unit=esa-upgrade-<run id> --collect \
 
 There is no self-update action. With one, the `esa` key could install any binary as root; without it, the key can only run the helper's fixed actions. To upgrade the helper, reinstall it.
 
-`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. A server enrolled with path A has no kept login, so you type one in. Reinstalling runs the same install script over the pinned connection. It replaces the helper binary, rewrites `authorized_keys` with the account's current key, and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
+`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. Only an owner signed in to the web app can use the kept login, and only until it expires. A server enrolled with path A, or one whose kept login expired or was deleted, has no kept login, so you type one in. An owner can set `keepLogin` with a typed login to keep it for later reinstalls. That replaces any kept login and starts a new `ESA_KEPT_LOGIN_TTL`. Reinstalling with the kept login does not extend its expiry. Reinstalling runs the same install script over the pinned connection, with the helper from the control plane's `ESA_HELPER_DIR`. To check that helper against a signed release, see [Checking the helper against a signed release](#checking-the-helper-against-a-signed-release). It replaces the helper binary, rewrites `authorized_keys` with the account's newest key (the new key during a rotation), and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
 
 ## Removing the helper
 

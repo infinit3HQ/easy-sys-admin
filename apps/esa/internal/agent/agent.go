@@ -161,7 +161,7 @@ func (c *Client) request(ctx context.Context, path string, body, out any) error 
 	return nil
 }
 func validCommand(c Command) bool {
-	if c.ID <= 0 || !slices.Contains(proto.Actions, c.Action) || c.Action == "upgrade-exec" || c.Action == "uninstall" || len(c.Args) > 256 || time.Until(c.ExpiresAt) <= 0 || time.Until(c.ExpiresAt) > 10*time.Minute+time.Minute {
+	if c.ID <= 0 || !slices.Contains(proto.Actions, c.Action) || c.Action == "upgrade-exec" || c.Action == "uninstall" || c.Action == "set-control-key" || len(c.Args) > 256 || time.Until(c.ExpiresAt) <= 0 || time.Until(c.ExpiresAt) > 10*time.Minute+time.Minute {
 		return false
 	}
 	for _, arg := range c.Args {

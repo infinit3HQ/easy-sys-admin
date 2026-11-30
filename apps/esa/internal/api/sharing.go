@@ -114,29 +114,74 @@ func (h *Handlers) RemoveGroupShare(ctx context.Context, req RemoveGroupShareReq
 	return RemoveGroupShare204Response{}, nil
 }
 
+// GetShareLink serves links issued with the token in the path, until they expire.
 func (h *Handlers) GetShareLink(ctx context.Context, req GetShareLinkRequestObject) (GetShareLinkResponseObject, error) {
-	a, err := actor(ctx)
+	p, err := h.previewShareLink(ctx, req.Token)
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.fleet.PreviewShareLink(ctx, a, req.Token)
-	if err != nil {
-		return nil, err
-	}
-	return GetShareLink200JSONResponse(toSharePreview(p)), nil
+	return GetShareLink200JSONResponse(p), nil
 }
 
-func (h *Handlers) AcceptShareLink(ctx context.Context, req AcceptShareLinkRequestObject) (AcceptShareLinkResponseObject, error) {
+// PreviewShareLink reads the token from the body, so it stays out of access logs.
+func (h *Handlers) PreviewShareLink(ctx context.Context, req PreviewShareLinkRequestObject) (PreviewShareLinkResponseObject, error) {
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "token", Message: "is required"}
+	}
+	p, err := h.previewShareLink(ctx, req.Body.Token)
+	if err != nil {
+		return nil, err
+	}
+	return PreviewShareLink200JSONResponse(p), nil
+}
+
+func (h *Handlers) previewShareLink(ctx context.Context, token string) (SharePreview, error) {
 	a, err := actor(ctx)
 	if err != nil {
-		return nil, err
+		return SharePreview{}, err
 	}
-	if req.Body == nil || req.Body.TeamId <= 0 {
+	p, err := h.fleet.PreviewShareLink(ctx, a, token)
+	if err != nil {
+		return SharePreview{}, err
+	}
+	return toSharePreview(p), nil
+}
+
+// AcceptShareLink serves links issued with the token in the path, until they expire.
+func (h *Handlers) AcceptShareLink(ctx context.Context, req AcceptShareLinkRequestObject) (AcceptShareLinkResponseObject, error) {
+	if req.Body == nil {
 		return nil, &fleet.ValidationError{Field: "teamId", Message: "is required"}
 	}
-	sh, err := h.fleet.AcceptShareLink(ctx, a, req.Token, req.Body.TeamId)
+	sh, err := h.acceptShareLink(ctx, req.Token, req.Body.TeamId)
 	if err != nil {
 		return nil, err
 	}
-	return AcceptShareLink200JSONResponse(toGroupShare(sh)), nil
+	return AcceptShareLink200JSONResponse(sh), nil
+}
+
+// AcceptShareLinkToken is AcceptShareLink with the token in the body.
+func (h *Handlers) AcceptShareLinkToken(ctx context.Context, req AcceptShareLinkTokenRequestObject) (AcceptShareLinkTokenResponseObject, error) {
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "token", Message: "is required"}
+	}
+	sh, err := h.acceptShareLink(ctx, req.Body.Token, req.Body.TeamId)
+	if err != nil {
+		return nil, err
+	}
+	return AcceptShareLinkToken200JSONResponse(sh), nil
+}
+
+func (h *Handlers) acceptShareLink(ctx context.Context, token string, teamID int64) (GroupShare, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return GroupShare{}, err
+	}
+	if teamID <= 0 {
+		return GroupShare{}, &fleet.ValidationError{Field: "teamId", Message: "is required"}
+	}
+	sh, err := h.fleet.AcceptShareLink(ctx, a, token, teamID)
+	if err != nil {
+		return GroupShare{}, err
+	}
+	return toGroupShare(sh), nil
 }

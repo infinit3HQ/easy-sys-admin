@@ -70,6 +70,9 @@ type Config struct {
 	// AuditHoldUntil is ESA_AUDIT_HOLD_UNTIL. While it is in the future,
 	// pruning deletes nothing. Zero means no hold.
 	AuditHoldUntil time.Time
+	// KeptLoginTTL is ESA_KEPT_LOGIN_TTL, how long a sudo login kept with
+	// keepLogin stays usable before esa deletes it.
+	KeptLoginTTL time.Duration
 
 	Auth AuthConfig
 	// SMTP sends confirmation and password-reset mail. Zero value means
@@ -285,6 +288,9 @@ func parseLimits(cfg *Config, get func(string, string) string) error {
 		if cfg.ReportRetention, err = parseDuration(value, 24*time.Hour, 0); err != nil {
 			return fmt.Errorf("ESA_REPORT_RETENTION: %w", err)
 		}
+	}
+	if cfg.KeptLoginTTL, err = parseDuration(get("ESA_KEPT_LOGIN_TTL", "24h"), 5*time.Minute, 720*time.Hour); err != nil {
+		return fmt.Errorf("ESA_KEPT_LOGIN_TTL: %w", err)
 	}
 	if s := get("ESA_AUDIT_HOLD_UNTIL", ""); s != "" {
 		t, err := time.Parse(time.RFC3339, s)

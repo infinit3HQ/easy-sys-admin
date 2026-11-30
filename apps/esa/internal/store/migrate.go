@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 )
 
 // migrationLockID is the advisory lock key that serialises schema changes
@@ -53,6 +54,15 @@ func (s *Store) postMigrate(ctx context.Context) error {
 	// Links mailed by older versions carried a password chosen by whoever
 	// asked. Nothing applies it any more; do not keep it either.
 	if err := s.db.WithContext(ctx).Exec(`UPDATE auth_email_tokens SET password_hash = '' WHERE password_hash <> ''`).Error; err != nil {
+		return err
+	}
+	// Kept logins from before they expired get one TTL from this start.
+	// Rows that already have an expiry are left alone.
+	ttl := s.keptLoginTTL
+	if ttl <= 0 {
+		ttl = DefaultKeptLoginTTL
+	}
+	if err := s.db.WithContext(ctx).Exec(`UPDATE server_credentials SET expires_at = ? WHERE expires_at IS NULL`, time.Now().UTC().Add(ttl)).Error; err != nil {
 		return err
 	}
 	// One row per existing user, so a provider sign-in still finds them

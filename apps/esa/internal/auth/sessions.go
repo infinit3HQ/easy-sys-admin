@@ -85,9 +85,13 @@ func (m *Sessions) Start(ctx context.Context, w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// End deletes the request's session, if any, and clears the cookie.
+// End deletes the request's session, if any, and clears the cookie. A
+// sign-in still waiting for its two-factor code ends too.
 func (m *Sessions) End(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
 	defer m.clearCookie(w)
+	if err := m.dropPending(ctx, w, r); err != nil {
+		return err
+	}
 	hash, ok := m.tokenHash(r)
 	if !ok {
 		return nil
@@ -212,12 +216,18 @@ func (m *Sessions) resolveActor(r *http.Request) (fleet.Actor, bool, error) {
 		}
 	}
 
+	missing, err := m.fleet.TwoFactorMissing(ctx, sess.UserID, membership.Account)
+	if err != nil {
+		return fleet.Actor{}, false, err
+	}
+
 	return fleet.Actor{
-		UserID:     sess.UserID,
-		AccountID:  membership.Account.ID,
-		Role:       fleet.Role(membership.Role),
-		Source:     fleet.SourceWeb,
-		SignedInAt: &sess.CreatedAt,
+		UserID:           sess.UserID,
+		AccountID:        membership.Account.ID,
+		Role:             fleet.Role(membership.Role),
+		Source:           fleet.SourceWeb,
+		SignedInAt:       &sess.CreatedAt,
+		TwoFactorMissing: missing,
 	}, true, nil
 }
 
@@ -235,6 +245,12 @@ func (m *Sessions) CleanupExpired(ctx context.Context) {
 		return
 	}
 	n += idle.RowsAffected
+	pending := m.store.DB().WithContext(ctx).Where("expires_at <= ?", now).Delete(&store.PendingSignIn{})
+	if pending.Error != nil {
+		m.log.Error("delete expired pending sign-ins", "err", pending.Error)
+		return
+	}
+	n += pending.RowsAffected
 	if n > 0 {
 		m.log.Info("deleted expired sessions", "count", n)
 	}

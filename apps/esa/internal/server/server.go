@@ -36,6 +36,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+	st.SetKeptLoginTTL(cfg.KeptLoginTTL)
 	if err := st.Migrate(ctx, log); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
@@ -70,6 +71,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		AuditRetention:       cfg.AuditRetention,
 		ReportRetention:      cfg.ReportRetention,
 		AuditHoldUntil:       cfg.AuditHoldUntil,
+		KeptLoginTTL:         cfg.KeptLoginTTL,
 		MetricsRawRetention:  cfg.MetricsRawRetention, MetricsHourlyRetention: cfg.MetricsHourlyRetention,
 	})
 	sessions := auth.NewSessions(st, fl, cfg.SecureCookies(), log)

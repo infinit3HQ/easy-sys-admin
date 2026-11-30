@@ -11,6 +11,7 @@ var Actions = []string{
 	"status", "updates", "upgrade-precheck", "upgrade-start", "upgrade-exec", "upgrade-status",
 	"clean", "services", "service", "containers", "container", "container-update", "image-check",
 	"logs", "access", "security", "jobs", "recovery", "inventory", "reboot", "uninstall",
+	"set-control-key",
 }
 
 // Features are behaviours of existing actions that the control plane must

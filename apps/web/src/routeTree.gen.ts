@@ -30,7 +30,9 @@ import { Route as AuthSplatRouteImport } from './routes/auth/$'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
 import { Route as DocsPageRouteImport } from './routes/docs/$page'
 import { Route as EnrollSplatRouteImport } from './routes/enroll/$'
+import { Route as InviteIndexRouteImport } from './routes/invite.index'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as ShareIndexRouteImport } from './routes/share.index'
 import { Route as ShareTokenRouteImport } from './routes/share.$token'
 import { Route as AppAlertsIndexRouteImport } from './routes/app/alerts/index'
 import { Route as AppAlertsSettingsRouteImport } from './routes/app/alerts/settings'
@@ -151,9 +153,19 @@ const EnrollSplatRoute = EnrollSplatRouteImport.update({
   path: '/enroll/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InviteIndexRoute = InviteIndexRouteImport.update({
+  id: '/invite/',
+  path: '/invite/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShareIndexRoute = ShareIndexRouteImport.update({
+  id: '/share/',
+  path: '/share/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShareTokenRoute = ShareTokenRouteImport.update({
@@ -253,6 +265,8 @@ export interface FileRoutesByFullPath {
   '/share/$token': typeof ShareTokenRoute
   '/app/': typeof AppIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/invite/': typeof InviteIndexRoute
+  '/share/': typeof ShareIndexRoute
   '/app/groups/$groupId': typeof AppGroupsGroupIdRouteRouteWithChildren
   '/app/alerts/settings': typeof AppAlertsSettingsRoute
   '/app/groups/new': typeof AppGroupsNewRoute
@@ -290,6 +304,8 @@ export interface FileRoutesByTo {
   '/share/$token': typeof ShareTokenRoute
   '/app': typeof AppIndexRoute
   '/docs': typeof DocsIndexRoute
+  '/invite': typeof InviteIndexRoute
+  '/share': typeof ShareIndexRoute
   '/app/alerts/settings': typeof AppAlertsSettingsRoute
   '/app/groups/new': typeof AppGroupsNewRoute
   '/app/runs/$runId': typeof AppRunsRunIdRoute
@@ -328,6 +344,8 @@ export interface FileRoutesById {
   '/share/$token': typeof ShareTokenRoute
   '/app/': typeof AppIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/invite/': typeof InviteIndexRoute
+  '/share/': typeof ShareIndexRoute
   '/app/groups/$groupId': typeof AppGroupsGroupIdRouteRouteWithChildren
   '/app/alerts/settings': typeof AppAlertsSettingsRoute
   '/app/groups/new': typeof AppGroupsNewRoute
@@ -368,6 +386,8 @@ export interface FileRouteTypes {
     | '/share/$token'
     | '/app/'
     | '/docs/'
+    | '/invite/'
+    | '/share/'
     | '/app/groups/$groupId'
     | '/app/alerts/settings'
     | '/app/groups/new'
@@ -405,6 +425,8 @@ export interface FileRouteTypes {
     | '/share/$token'
     | '/app'
     | '/docs'
+    | '/invite'
+    | '/share'
     | '/app/alerts/settings'
     | '/app/groups/new'
     | '/app/runs/$runId'
@@ -442,6 +464,8 @@ export interface FileRouteTypes {
     | '/share/$token'
     | '/app/'
     | '/docs/'
+    | '/invite/'
+    | '/share/'
     | '/app/groups/$groupId'
     | '/app/alerts/settings'
     | '/app/groups/new'
@@ -475,6 +499,8 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   ShareTokenRoute: typeof ShareTokenRoute
   DocsIndexRoute: typeof DocsIndexRoute
+  InviteIndexRoute: typeof InviteIndexRoute
+  ShareIndexRoute: typeof ShareIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -626,11 +652,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EnrollSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/invite/': {
+      id: '/invite/'
+      path: '/invite'
+      fullPath: '/invite/'
+      preLoaderRoute: typeof InviteIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/share/': {
+      id: '/share/'
+      path: '/share'
+      fullPath: '/share/'
+      preLoaderRoute: typeof ShareIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/share/$token': {
@@ -811,6 +851,8 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   ShareTokenRoute: ShareTokenRoute,
   DocsIndexRoute: DocsIndexRoute,
+  InviteIndexRoute: InviteIndexRoute,
+  ShareIndexRoute: ShareIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -57,6 +57,15 @@ export async function call<T>(p: Promise<ApiResult<T>>): Promise<T> {
   }
   const body = res.error as
     { error?: { code?: string; message?: string; field?: string } } | undefined
+  // The organization started requiring two-factor sign-in while this page
+  // was open. Settings is where the user turns it on.
+  if (
+    body?.error?.code === 'two_factor_required' &&
+    typeof window !== 'undefined' &&
+    window.location.pathname !== '/app/settings'
+  ) {
+    window.location.assign('/app/settings')
+  }
   throw new ApiError(
     res.response.status,
     body?.error?.code ?? 'error',

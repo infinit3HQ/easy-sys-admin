@@ -47,6 +47,15 @@ export function UpdatesTab({ serverId }: { serverId: number }) {
     enabled: confirm === 'update',
   })
   const own = data.server.access === 'own'
+  // A group that requires a plan refuses a direct reboot, so the button
+  // proposes a reboot plan instead. A plan lives in your own space, so a
+  // shared server cannot get one here.
+  const groupId = data.server.groupId
+  const group = useQuery({
+    ...q.group(groupId ?? 0),
+    enabled: groupId != null,
+  })
+  const rebootNeedsPlan = group.data?.updates.planRequired ?? false
   const eligible = (upd?.packages ?? []).filter(
     (p) =>
       (mode === 'all' || p.security) && !(upd?.held.includes(p.name) ?? false),
@@ -103,6 +112,15 @@ export function UpdatesTab({ serverId }: { serverId: number }) {
       ),
     onSuccess: () => navigate({ to: '/app/plans' }),
   })
+  const proposeReboot = useMutation({
+    mutationFn: () =>
+      call(
+        api().POST('/plans', {
+          body: { kind: 'reboot', serverIds: [serverId] },
+        }),
+      ),
+    onSuccess: () => navigate({ to: '/app/plans' }),
+  })
 
   return (
     <div className="space-y-6">
@@ -122,7 +140,9 @@ export function UpdatesTab({ serverId }: { serverId: number }) {
           </Button>
         )}
       </div>
-      <ErrorBanner error={check.error ?? propose.error} />
+      <ErrorBanner
+        error={check.error ?? propose.error ?? proposeReboot.error}
+      />
 
       {canAct && (
         <Panel title="Install">
@@ -160,9 +180,19 @@ export function UpdatesTab({ serverId }: { serverId: number }) {
             <Button onClick={() => setConfirm('update')}>
               <DownloadIcon /> Install updates
             </Button>
-            <Button variant="outline" onClick={() => setConfirm('reboot')}>
-              <PowerIcon /> Reboot now
-            </Button>
+            {!rebootNeedsPlan ? (
+              <Button variant="outline" onClick={() => setConfirm('reboot')}>
+                <PowerIcon /> Reboot now
+              </Button>
+            ) : own ? (
+              <Button
+                variant="outline"
+                busy={proposeReboot.isPending}
+                onClick={() => proposeReboot.mutate()}
+              >
+                <PowerIcon /> Plan reboot
+              </Button>
+            ) : null}
             {own && (
               <Button
                 variant="outline"
@@ -178,6 +208,9 @@ export function UpdatesTab({ serverId }: { serverId: number }) {
             Install updates installs every package in this mode. Propose plan
             sends only the checked packages, for a person to approve. A held
             package is not included.
+            {rebootNeedsPlan
+              ? ' This group requires an approved plan, so a reboot waits for a person to approve it on the Plans page.'
+              : ''}
           </p>
         </Panel>
       )}

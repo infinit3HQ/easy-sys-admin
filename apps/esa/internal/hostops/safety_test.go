@@ -1,8 +1,11 @@
 package hostops
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/hostops/proto"
 )
 
 // recordingRunner records every command and returns canned output.
@@ -480,5 +485,187 @@ func TestAuthorizedKeysRefusesLinkedSSHDirectory(t *testing.T) {
 	keys, gaps := h.authorizedKeys("/home/mallory", ".ssh/authorized_keys")
 	if len(keys) != 0 || len(gaps) == 0 {
 		t.Fatalf("read through a linked .ssh: keys=%v gaps=%v", keys, gaps)
+	}
+}
+
+// controlKeyFixture lays out the esa home as the install script leaves it,
+// owned by the test user, and returns a Host that trusts that user.
+func controlKeyFixture(t *testing.T) (*Host, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, proto.UserHome, ".ssh")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, proto.UserHome), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "authorized_keys"), []byte(proto.ControlKeyLine(testControlKey(1))+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	me := uint32(os.Getuid())
+	return &Host{Root: root, TrustedControlKeyOwner: func(uid uint32) bool { return uid == me }}, filepath.Join(root, proto.ControlKeyFile)
+}
+
+// testControlKey is the base64 data of a valid ssh-ed25519 key whose key
+// bytes are all b.
+func testControlKey(b byte) string {
+	blob := append([]byte("\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"), bytes.Repeat([]byte{b}, 32)...)
+	return base64.StdEncoding.EncodeToString(blob)
+}
+
+// set-control-key writes only fixed, restricted lines with the forced
+// command. No option, comment, or second key type can come from the caller.
+func TestSetControlKeysWritesOnlyRestrictedLines(t *testing.T) {
+	h, file := controlKeyFixture(t)
+	old, next := testControlKey(1), testControlKey(2)
+	got, err := h.SetControlKeys([]string{old, next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Fingerprints) != 2 || !strings.HasPrefix(got.Fingerprints[0], "SHA256:") {
+		t.Fatalf("fingerprints: %v", got.Fingerprints)
+	}
+	body, _ := os.ReadFile(file)
+	want := `restrict,command="/usr/local/lib/esa/esa-helper ssh-dispatch" ssh-ed25519 ` + old + " esa-control-plane\n" +
+		`restrict,command="/usr/local/lib/esa/esa-helper ssh-dispatch" ssh-ed25519 ` + next + " esa-control-plane\n"
+	if string(body) != want {
+		t.Fatalf("file:\n%s\nwant:\n%s", body, want)
+	}
+	fi, _ := os.Stat(file)
+	if fi.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v", fi.Mode())
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(file), controlKeyTemp)); !os.IsNotExist(err) {
+		t.Fatal("the temporary file was left behind")
+	}
+	if _, err := h.SetControlKeys([]string{next}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ = os.ReadFile(file)
+	if strings.Count(string(body), "\n") != 1 || !strings.Contains(string(body), next) || strings.Contains(string(body), old) {
+		t.Fatalf("after the second call: %s", body)
+	}
+}
+
+func TestSetControlKeysRejectsAnythingButEd25519KeyData(t *testing.T) {
+	h, file := controlKeyFixture(t)
+	before, _ := os.ReadFile(file)
+	rsa := base64.StdEncoding.EncodeToString(append([]byte("\x00\x00\x00\x07ssh-rsa\x00\x00\x00\x03\x01\x00\x01\x00\x00\x00\x24"), bytes.Repeat([]byte{7}, 36)...))
+	short := base64.StdEncoding.EncodeToString(append([]byte("\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x1f"), bytes.Repeat([]byte{7}, 33)...))
+	k := testControlKey(3)
+	for name, keys := range map[string][]string{
+		"none":          nil,
+		"three":         {testControlKey(3), testControlKey(4), testControlKey(5)},
+		"same twice":    {k, k},
+		"empty":         {""},
+		"rsa":           {rsa[:min(len(rsa), 68)]},
+		"wrong length":  {short},
+		"truncated":     {k[:67]},
+		"with options":  {"no-pty," + k[:61]},
+		"with comment":  {k[:60] + " root@x"},
+		"with newline":  {k[:34] + "\n" + k[34:67]},
+		"with quote":    {k[:67] + `"`},
+		"full line":     {"ssh-ed25519 " + k},
+		"url base64":    {strings.NewReplacer("+", "-", "/", "_").Replace(testControlKey(0xfb))},
+		"another type":  {base64.StdEncoding.EncodeToString(append([]byte("\x00\x00\x00\x0bssh-ed25518\x00\x00\x00\x20"), bytes.Repeat([]byte{7}, 32)...))},
+		"second is bad": {k, "AAAA"},
+	} {
+		_, err := h.SetControlKeys(keys)
+		var bad *BadRequestError
+		if !errors.As(err, &bad) {
+			t.Errorf("%s: want a bad request, got %v", name, err)
+		}
+	}
+	after, _ := os.ReadFile(file)
+	if !bytes.Equal(before, after) {
+		t.Fatal("a refused call changed the key file")
+	}
+}
+
+func TestSetControlKeysRefusesLinksAndForeignOwners(t *testing.T) {
+	k := testControlKey(9)
+	outside := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(outside, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, setup := range map[string]func(h *Host, file string){
+		"linked file": func(_ *Host, file string) {
+			os.Remove(file)
+			os.Symlink(outside, file)
+		},
+		"linked .ssh": func(_ *Host, file string) {
+			dir := filepath.Dir(file)
+			os.RemoveAll(dir)
+			os.Symlink(filepath.Dir(outside), dir)
+		},
+		"linked home": func(h *Host, file string) {
+			home := filepath.Join(h.Root, proto.UserHome)
+			os.RemoveAll(home)
+			os.Symlink(filepath.Dir(outside), home)
+		},
+		"missing file": func(_ *Host, file string) { os.Remove(file) },
+		"fifo": func(_ *Host, file string) {
+			os.Remove(file)
+			if err := syscall.Mkfifo(file, 0o644); err != nil {
+				t.Skip("mkfifo:", err)
+			}
+		},
+		"group-writable .ssh": func(_ *Host, file string) { os.Chmod(filepath.Dir(file), 0o775) },
+		"world-writable home": func(h *Host, _ string) { os.Chmod(filepath.Join(h.Root, proto.UserHome), 0o777) },
+		"owned by someone else": func(h *Host, _ string) {
+			h.TrustedControlKeyOwner = func(uint32) bool { return false }
+		},
+	} {
+		h, file := controlKeyFixture(t)
+		setup(h, file)
+		_, err := h.SetControlKeys([]string{k})
+		var refused *RefusedError
+		if !errors.As(err, &refused) {
+			t.Errorf("%s: want a refusal, got %v", name, err)
+		}
+		if body, _ := os.ReadFile(outside); string(body) != "keep\n" {
+			t.Fatalf("%s: wrote through a link", name)
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(outside)); len(entries) != 1 {
+			t.Fatalf("%s: created a file outside the esa home: %v", name, entries)
+		}
+	}
+}
+
+// A link planted where the temporary file goes is removed, not followed.
+func TestSetControlKeysDoesNotFollowPlantedTempFile(t *testing.T) {
+	h, file := controlKeyFixture(t)
+	outside := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(outside, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(filepath.Dir(file), controlKeyTemp)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetControlKeys([]string{testControlKey(5)}); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(outside); string(body) != "keep\n" {
+		t.Fatal("wrote through a planted link")
+	}
+	if fi, err := os.Lstat(file); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("key file: %v %v", fi, err)
+	}
+}
+
+// set-control-key passes through ssh-dispatch like every other action, and
+// the file it writes is the one the install script writes.
+func TestSetControlKeyGoesThroughDispatchOnly(t *testing.T) {
+	k := testControlKey(6)
+	args, err := DispatchArgs("sudo -n " + proto.HelperPath + " set-control-key --keys " + k + "," + testControlKey(7))
+	if err != nil || len(args) != 5 || args[2] != "set-control-key" {
+		t.Fatalf("dispatch: %v %v", args, err)
+	}
+	if proto.ControlKeyFile != "/var/lib/esa-home/.ssh/authorized_keys" {
+		t.Fatalf("key file %s is not where the install script writes", proto.ControlKeyFile)
+	}
+	if got := ControlKeyArgs(k + ",," + k); len(got) != 3 {
+		t.Fatalf("empty parts must be kept so the call is refused: %v", got)
 	}
 }

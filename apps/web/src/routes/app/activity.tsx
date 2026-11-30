@@ -1,10 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { Schemas } from '@esa/api'
 import { api, call } from '#/lib/api'
 import { q } from '#/lib/queries'
 import { When } from '#/components/time'
-import { Empty, ErrorBanner, Loading, PageHeader, cn } from '#/components/kit'
+import {
+  Empty,
+  ErrorBanner,
+  Loading,
+  Notice,
+  PageHeader,
+  cn,
+} from '#/components/kit'
 import { Button } from '#/components/ui/button'
 import { Card } from '#/components/ui/card'
 import {
@@ -15,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '#/components/ui/table'
+import { useRole } from './route'
 
 export const Route = createFileRoute('/app/activity')({
   head: () => ({ meta: [{ title: 'Activity · easy-sys-admin' }] }),
@@ -28,8 +37,68 @@ const sourceStyle: Record<string, string> = {
   system: 'text-muted-foreground',
 }
 
+const mismatchText: Record<Schemas['ActivityMismatch']['reason'], string> = {
+  hash: 'This row was changed after it was written.',
+  link: 'A row before this one was deleted or rewritten.',
+  head: 'The newest rows of the log are missing.',
+}
+
+function ChainResult({ v }: { v: Schemas['ActivityVerification'] }) {
+  const counts = (
+    <>
+      {v.checked} chained rows matched
+      {v.chainStart && (
+        <>
+          , from <When iso={v.chainStart} />
+        </>
+      )}
+      .
+      {v.legacy > 0 &&
+        ` ${v.legacy} older rows were written before the chain started and are not checked.`}
+    </>
+  )
+  if (!v.ok && v.mismatch) {
+    const m = v.mismatch
+    return (
+      <Notice
+        tone="warn"
+        title="The audit chain does not match"
+        className="mb-4"
+      >
+        <p>
+          {mismatchText[m.reason]} Row {m.id}
+          {m.action ? ` (${m.action}` : ''}
+          {m.action && m.createdAt ? ', ' : ''}
+          {m.createdAt && <When iso={m.createdAt} />}
+          {m.action ? ')' : ''}. {counts} Compare with your audit export to see
+          what was there.
+        </p>
+      </Notice>
+    )
+  }
+  return (
+    <Notice
+      tone={v.unchained > 0 ? 'warn' : 'ok'}
+      title="The audit chain matches"
+      className="mb-4"
+    >
+      <p>
+        {counts}
+        {v.unchained > 0 &&
+          ` ${v.unchained} rows after the chain started have no hash. An older control plane writes these during an upgrade. Otherwise someone added them to the database.`}{' '}
+        Someone with write access to the database could still rewrite the whole
+        log. An audit export keeps a copy outside esa.
+      </p>
+    </Notice>
+  )
+}
+
 function Activity() {
   const r = useQuery(q.activity())
+  const { isOwner } = useRole()
+  const verify = useMutation({
+    mutationFn: () => call(api().GET('/activity/verify')),
+  })
   const items = r.data?.items ?? []
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<unknown>(null)
@@ -57,6 +126,16 @@ function Activity() {
   return (
     <div>
       <PageHeader kicker="Audit log" title="Activity">
+        {isOwner && (
+          <Button
+            size="sm"
+            variant="outline"
+            busy={verify.isPending}
+            onClick={() => verify.mutate()}
+          >
+            Check the chain
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"
@@ -86,7 +165,13 @@ function Activity() {
           The download is the newest 5000 rows.
         </p>
       )}
-      {downloadError ? <ErrorBanner error={downloadError} className="mb-4" /> : null}
+      {verify.data && <ChainResult v={verify.data} />}
+      {verify.error ? (
+        <ErrorBanner error={verify.error} className="mb-4" />
+      ) : null}
+      {downloadError ? (
+        <ErrorBanner error={downloadError} className="mb-4" />
+      ) : null}
       {r.isLoading ? (
         <Loading />
       ) : r.error ? (
