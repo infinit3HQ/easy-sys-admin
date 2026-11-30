@@ -48,6 +48,8 @@ type OrgView struct {
 	ViewerTeamName string
 	// RequireTwoFactor stops members without two-factor sign-in from acting here.
 	RequireTwoFactor bool
+	// MCPWrites is whether MCP may make changes in this account.
+	MCPWrites bool
 }
 
 // OrgUpdate changes an organization. Nil fields stay as they are.
@@ -868,7 +870,7 @@ func orgView(ctx context.Context, db *gorm.DB, m store.Membership) (OrgView, err
 	return OrgView{ID: m.Account.ID, Name: m.Account.Name, Personal: m.Account.Personal(), Role: Role(m.Role),
 		MemberCount: int(n), CreatedAt: m.Account.CreatedAt,
 		AdminTeamName: m.Account.AdminTeamName, ViewerTeamName: m.Account.ViewerTeamName,
-		RequireTwoFactor: m.Account.RequireTwoFactor}, nil
+		RequireTwoFactor: m.Account.RequireTwoFactor, MCPWrites: m.Account.MCPWrites}, nil
 }
 
 // listMembers returns the account's members, owners first; userID limits it to one.

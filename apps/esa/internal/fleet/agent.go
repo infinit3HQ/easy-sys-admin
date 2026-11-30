@@ -41,8 +41,8 @@ func (s *Service) agentAdmin(ctx context.Context, a Actor) error {
 	if err := a.can(RoleAdmin, ScopeAdmin); err != nil {
 		return err
 	}
-	if !a.isPerson() || a.SignedInAt == nil || s.now().Sub(*a.SignedInAt) > 15*time.Minute || a.SignedInAt.After(s.now().Add(time.Minute)) {
-		return &ConflictError{Code: "reauth_required", Message: "Sign in again before managing an outbound connection."}
+	if err := s.recentSignIn(a, "Sign in again before managing an outbound connection."); err != nil {
+		return err
 	}
 	return s.member(ctx, a)
 }

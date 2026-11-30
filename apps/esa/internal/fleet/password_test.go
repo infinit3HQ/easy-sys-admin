@@ -180,11 +180,11 @@ func TestTokenAllowListAndExpiry(t *testing.T) {
 
 	for _, ttl := range []time.Duration{-24 * time.Hour, time.Hour, 366 * 24 * time.Hour} {
 		var verr *ValidationError
-		if _, _, err := s.CreateToken(ctx, ana, "bad", nil, ttl); !errors.As(err, &verr) || verr.Field != "expiresInDays" {
+		if _, _, err := s.CreateToken(ctx, ana, "bad", nil, ttl, false); !errors.As(err, &verr) || verr.Field != "expiresInDays" {
 			t.Errorf("ttl %v: %v", ttl, err)
 		}
 	}
-	view, secret, err := s.CreateToken(ctx, ana, "cli", nil, 0)
+	view, secret, err := s.CreateToken(ctx, ana, "cli", nil, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

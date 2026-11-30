@@ -25,6 +25,7 @@ func TestPlanApprovalIsABrowserSession(t *testing.T) {
 	}
 	token := owner
 	token.Source, token.TokenID, token.Scopes = SourceMCP, 9, []Scope{ScopeRead, ScopeActions}
+	token.MCPWrites = true
 	plan, err := s.ProposePlan(ctx, token, PlanBody{Kind: RunUpdate, ServerIDs: []int64{srv.ID}, UpdateMode: "security"})
 	if err != nil {
 		t.Fatal(err)

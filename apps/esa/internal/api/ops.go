@@ -502,7 +502,7 @@ func (h *Handlers) CreateToken(ctx context.Context, req CreateTokenRequestObject
 		}
 		ttl = time.Duration(days) * 24 * time.Hour
 	}
-	t, secret, err := h.fleet.CreateToken(ctx, a, b.Name, scopes, ttl)
+	t, secret, err := h.fleet.CreateToken(ctx, a, b.Name, scopes, ttl, deref(b.Mcp))
 	if err != nil {
 		return nil, err
 	}

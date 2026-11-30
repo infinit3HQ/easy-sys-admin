@@ -69,7 +69,12 @@ function withoutUseComments<
 }
 
 function failure(e: unknown) {
-  const message = e instanceof Error ? e.message : String(e)
+  const message =
+    e instanceof ApiError
+      ? `${e.message} (${e.code}, HTTP ${e.status})`
+      : e instanceof Error
+        ? e.message
+        : String(e)
   return {
     content: [{ type: 'text' as const, text: `Error: ${message}` }],
     isError: true,
@@ -89,6 +94,12 @@ function buildServer(token: string, me: Me): McpServer {
   // Log text is written by whatever runs on the servers, so it can try to
   // steer the agent. One token never gets both log reading and starting runs.
   const canStartRuns = scopes.has('actions') && !scopes.has('logs:read')
+  // The control plane refuses every change through MCP until an owner allows
+  // it. The tools stay listed so the agent can tell the person why.
+  const writesOff = !me.mcpWrites
+  const changeNote = writesOff
+    ? ' Changes through MCP are turned off for this organization, so the control plane refuses this tool with mcp_read_only until an owner turns on "Allow MCP to make changes".'
+    : ''
   const server = new McpServer(
     { name: 'easy-sys-admin', version: VERSION },
     {
@@ -98,6 +109,9 @@ function buildServer(token: string, me: Me): McpServer {
         ' Servers and groups that another organization shares carry ownerTeam, the name of that organization; names can repeat across organizations, so use the numeric id when a name is ambiguous.' +
         (scopes.has('actions') && !canStartRuns
           ? ' Starting runs is off for this token because it can read logs; use a token without logs:read to start runs.'
+          : '') +
+        (writesOff
+          ? ' This organization does not allow changes through MCP. Every tool that changes something is refused with mcp_read_only; reads work. Only an owner can change this, in the web app.'
           : ''),
     },
   )
@@ -558,7 +572,8 @@ function buildServer(token: string, me: Me): McpServer {
   if (canStartRuns) {
     tool(
       'start_run',
-      'Start a maintenance run on a group or one server. "measure" only reports reclaimable space. "clean" prunes idle build cache and old VS Code copies with the group settings. "update" installs package updates one server at a time.',
+      'Start a maintenance run on a group or one server. "measure" only reports reclaimable space. "clean" prunes idle build cache and old VS Code copies with the group settings. "update" installs package updates one server at a time. A server shared by another organization also needs that organization to allow changes through MCP.' +
+        changeNote,
       {
         kind: z.enum(['measure', 'clean', 'update']),
         group: z.string().optional().describe('group name or numeric id'),
@@ -597,7 +612,8 @@ function buildServer(token: string, me: Me): McpServer {
     )
     tool(
       'execute_approved_fix_plan',
-      'Run a plan a person has already approved. This tool cannot approve a plan. A repeat returns the same run.',
+      'Run a plan a person has already approved. This tool cannot approve a plan. A repeat returns the same run.' +
+        changeNote,
       { planId: z.number().int() },
       async ({ planId }) => {
         const run = await call(
@@ -631,7 +647,8 @@ function buildServer(token: string, me: Me): McpServer {
     )
     tool(
       'propose_fix_plan',
-      'Store a typed update, cleanup, or measure. The body is the whole plan. Do not put instructions in free text. This does not change a server and cannot approve itself.',
+      'Store a typed update, cleanup, or measure. The body is the whole plan. Do not put instructions in free text. This does not change a server and cannot approve itself.' +
+        changeNote,
       {
         kind: z.enum(['measure', 'clean', 'update']),
         groupId: z.number().int().optional(),

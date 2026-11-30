@@ -122,6 +122,7 @@ Checked against a real Ubuntu 24.04 arm64 server unless noted. Rocky Linux 9 pac
 - Terms of Service and Privacy Policy for the hosted beta, in `TERMS.md` and `PRIVACY.md`, rendered at `/terms` and `/privacy`.
 - CLI: login, status, servers, groups, runs (with `--wait`), alerts.
 - MCP: tools follow scopes; `fleet_summary`, `list_groups`, `list_updates`, `start_run`.
+- MCP is read only until an owner turns on "Allow MCP to make changes". The control plane refuses changes with `mcp_read_only`, also when an MCP token calls `/api` directly, and on a shared server it checks the owning organization's setting too. Tested in `fleet/mcp_test.go`, `fleet/sharing_test.go`, and `api/mcp_test.go`. The Organization page and token form were not checked in a browser in this change.
 - Deploy through GitHub Actions to a self-hosted runner, with secrets in the `production` environment.
 
 ## Known gaps

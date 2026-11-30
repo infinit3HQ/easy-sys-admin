@@ -183,6 +183,9 @@ type Account struct {
 	// RequireTwoFactor stops members without two-factor sign-in from
 	// acting in this organization. A personal space never sets it.
 	RequireTwoFactor bool `gorm:"not null;default:false"`
+	// MCPWrites lets requests through MCP, and requests with a token made
+	// for MCP, change things in this account. Off unless an owner turns it on.
+	MCPWrites bool `gorm:"not null;default:false"`
 
 	PersonalUser *User `gorm:"foreignKey:PersonalOf;constraint:OnDelete:CASCADE"`
 }

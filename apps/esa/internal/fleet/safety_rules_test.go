@@ -234,6 +234,7 @@ func TestProposeNeedsTheActionsScope(t *testing.T) {
 	for _, scopes := range [][]Scope{{ScopeRead}, {ScopeRead, ScopeLogs}, {ScopeRead, ScopeActions, ScopeLogs}} {
 		token := owner
 		token.Source, token.TokenID, token.Scopes = SourceMCP, 5, scopes
+		token.MCPWrites = true
 		if _, err := s.ProposePlan(context.Background(), token, PlanBody{Kind: RunMeasure, ServerIDs: []int64{1}}); err == nil {
 			t.Fatalf("a token with %v proposed a plan", scopes)
 		}

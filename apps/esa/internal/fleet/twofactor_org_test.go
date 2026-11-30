@@ -28,7 +28,7 @@ func TestOrganizationRequiresTwoFactor(t *testing.T) {
 	member = inTeam(member, joined)
 
 	// The member's token, made before the rule is on.
-	_, secret, err := s.CreateToken(ctx, member, "cli", []Scope{ScopeRead}, 24*time.Hour)
+	_, secret, err := s.CreateToken(ctx, member, "cli", []Scope{ScopeRead}, 24*time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}

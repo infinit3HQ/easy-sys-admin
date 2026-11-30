@@ -127,15 +127,21 @@ function Tokens({ origin }: { origin: string }) {
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<Array<Scope>>(['read'])
   const [days, setDays] = useState(90)
+  const [forMcp, setForMcp] = useState(true)
   const [secret, setSecret] = useState<string | null>(null)
+  const [secretMcp, setSecretMcp] = useState(false)
   const create = useMutation({
     mutationFn: () =>
       call(
-        api().POST('/tokens', { body: { name, scopes, expiresInDays: days } }),
+        api().POST('/tokens', {
+          body: { name, scopes, expiresInDays: days, mcp: forMcp },
+        }),
       ),
     onSuccess: (r) => {
       setSecret(r.secret)
+      setSecretMcp(r.token.mcp)
       setName('')
+      setScopes(['read'])
       return qc.invalidateQueries({ queryKey: ['tokens'] })
     },
   })
@@ -172,8 +178,12 @@ function Tokens({ origin }: { origin: string }) {
             Copy the token now. esa stores only a hash and cannot show it again.
           </Notice>
           <CopyBlock value={secret} />
-          <div className="label pt-1">MCP client config</div>
-          <CopyBlock value={mcp} />
+          {secretMcp && (
+            <>
+              <div className="label pt-1">MCP client config</div>
+              <CopyBlock value={mcp} />
+            </>
+          )}
         </div>
       )}
       <form
@@ -200,8 +210,17 @@ function Tokens({ origin }: { origin: string }) {
             />
           </Field>
         </div>
+        <Toggle
+          checked={forMcp}
+          onChange={setForMcp}
+          label="For an MCP client"
+          hint="Every call with this token counts as MCP, also when it is sent to the API directly. Changes then need an owner to allow MCP to make changes on the Organization page. Turn this off for a token you use in the esa CLI or a script."
+        />
         <fieldset>
           <legend className="label mb-1">Scopes</legend>
+          <p className="mb-2 text-xs text-muted-foreground">
+            New tokens can only read. Add other scopes only when you need them.
+          </p>
           {(Object.keys(scopeText) as Array<Scope>).map((s) => (
             <Toggle
               key={s}
@@ -248,6 +267,7 @@ function Tokens({ origin }: { origin: string }) {
                 </span>
                 <span className="text-faint">{t.prefix}…</span>
                 <span className="flex flex-wrap gap-1">
+                  {t.mcp && <Badge variant="amber">mcp</Badge>}
                   {t.scopes.map((s) => (
                     <Badge key={s} variant="outline">
                       {s}

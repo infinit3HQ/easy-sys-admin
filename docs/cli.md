@@ -71,6 +71,8 @@ Each request runs as the token's user, in the account the token was created in. 
 
 `esa runs start` needs the `actions` scope and the admin or owner role. Every other client command needs only `read`. Calls made with a token show up in the activity log with source `api`, and runs started this way have trigger `api`.
 
+Create the CLI token with "For an MCP client" turned off. A token made for MCP, or used once through `/mcp`, counts as MCP on every request, so the CLI can then only read until an owner allows changes through MCP. Such a command fails with `mcp_read_only`. A token created without scopes has only `read`.
+
 Tokens expire after 1 to 365 days. The API defaults to 90 days. The Settings page offers 30, 90, and 365.
 
 ## Global flags

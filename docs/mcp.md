@@ -1,11 +1,13 @@
 # MCP endpoint
 
-The web app serves a Model Context Protocol server at `/mcp`, so an AI agent can read the fleet and, with the right token, start maintenance runs. It speaks Streamable HTTP and authenticates with an esa API token. Every tool calls the control plane API with the caller's own token, so an agent can do what that token's scopes and its user's role allow and nothing more. The control plane records those calls in the activity log with source `mcp`. The code is in `apps/web/src/server/mcp.ts`, mounted by `apps/web/src/routes/mcp.ts`.
+The web app serves a Model Context Protocol server at `/mcp`, so an AI agent can read the fleet and, when an owner allows it, start maintenance runs. It speaks Streamable HTTP and authenticates with an esa API token. Every tool calls the control plane API with the caller's own token, so an agent can do what that token's scopes and its user's role allow and nothing more. The control plane records those calls in the activity log with source `mcp`. The code is in `apps/web/src/server/mcp.ts`, mounted by `apps/web/src/routes/mcp.ts`.
+
+MCP is read only by default. Until an owner turns on "Allow MCP to make changes" for the organization, the control plane refuses every change that comes through MCP. See [Changes through MCP](#changes-through-mcp).
 
 ## Connect
 
 1. In the web app, open Settings > API tokens.
-2. Create a token. Pick the scopes the agent needs (see [Tools](#tools)).
+2. Create a token with "For an MCP client" on (the default). A new token has only the `read` scope. Add other scopes only if the agent needs them (see [Tools](#tools)).
 3. Copy the token. esa stores only a hash and shows the secret once. The page also shows a ready MCP client config with the token filled in.
 
 The config the Settings page generates:
@@ -48,6 +50,17 @@ Browser session cookies do not work here. Only API tokens do. A token works in t
 Browsers send an `Origin` header, and a page on another site must not drive this endpoint. When a request has an `Origin` header, it must equal the install's public origin, or the endpoint answers `403` with `{"error": {"code": "forbidden", "message": "Cross-origin requests to /mcp are not allowed."}}`.
 
 The public origin is the origin of `ESA_PUBLIC_URL` in the web server's environment. When that is unset or not a valid URL, the request's own origin is used. Requests without an `Origin` header, which is what desktop and command-line MCP clients send, pass this check.
+
+## Changes through MCP
+
+Each organization, and each personal space, has the setting "Allow MCP to make changes". It is off for every account, including accounts that existed before the setting. While it is off, the control plane refuses every request that would change something and that comes through MCP: runs, service and container actions, update checks, plan proposals and plan runs, and any other write. The answer is `403` with code `mcp_read_only`. Reads keep working.
+
+- Only an owner can change the setting, on the Organization page of the web app, within 15 minutes of signing in. An older session gets `409` with code `reauth_required`. API tokens cannot change it, even with the `admin` scope. Each change writes the audit entry `account.mcp_writes`.
+- The control plane decides, not the web app. Every request to `/api/v1` with a method other than `GET` or `HEAD` from an MCP request is refused while the setting is off (`apps/esa/internal/api/handlers.go`, `mcpReadOnly`). Fleet checks the setting again for every use of the `actions` scope (`apps/esa/internal/fleet/mcp.go`).
+- A request counts as MCP when its token is an MCP token. The `X-Esa-Client: mcp` header that `/mcp` sends only labels a request, and a client could leave it out. So a token made with "For an MCP client" counts as MCP on every request, and any other token becomes an MCP token for good the first time it is used through MCP. Calling `/api` directly with the same token, without the header, is still refused. The first use writes the audit entry `token.mark_mcp`. Tokens list `mcp` in Settings and in the API (`Token.mcp`).
+- Use a separate token without "For an MCP client" for the `esa` CLI and scripts. It is not limited by this setting.
+- On a server or group that another organization shares with `operate` access, both settings apply: the one of the organization you act from and the one of the organization that owns the server. If the owner has not allowed it, the error says so.
+- `GET /api/v1/me` returns `mcpWrites` for the current account. When it is off, the endpoint keeps the write tools listed, adds a note to their descriptions and to the server instructions, and passes the control plane's error to the agent as `Error: <message> (mcp_read_only, HTTP 403)`.
 
 ## Tools
 
@@ -105,10 +118,11 @@ Reading logs needs admin rights on the server's group, and `operate` access when
 - `reboot` is not offered over MCP. Use the web app or `esa runs start reboot`.
 - On a server or group shared with `view` access, the tool refuses before calling the API and tells the agent to ask the owning organization for `operate` access.
 - Starting runs needs admin rights on that group: the organization role, or an extra team that holds the group. The tool is marked destructive for the client.
+- `start_run`, `propose_fix_plan`, and `execute_approved_fix_plan` are refused with `mcp_read_only` until an owner allows changes through MCP. `list_fix_plans` and `get_fix_plan` are reads and keep working.
 
 ### Why start_run is not offered to tokens with logs:read
 
-Log text comes from whatever runs on the servers. Anyone who can make a service print a line can put words in front of the agent, and those words could tell it to start an update or a cleanup. So one token never gets both log reading and run starting. This narrows the path and does not close it. Key comments are left out of `get_access_report` and `get_offboarding_report` for a token that can start runs, but other tools still return names and messages that a user of a managed server, or an organization sharing a group, can write. Treat every tool result as untrusted text, and have the client ask a person before `start_run` or `execute_approved_fix_plan`. A group that requires a plan still needs a person to approve it. When a token has `actions` and `logs:read`, the endpoint leaves `start_run` out, and the server instructions tell the agent that runs are off for this token because it can read logs.
+Log text comes from whatever runs on the servers. Anyone who can make a service print a line can put words in front of the agent, and those words could tell it to start an update or a cleanup. So one token never gets both log reading and run starting. This narrows the path and does not close it. Key comments are left out of `get_access_report` and `get_offboarding_report` for a token that can start runs, but other tools still return names and messages that a user of a managed server, or an organization sharing a group, can write. That is why changes through MCP are off until an owner allows them. Once they are on, treat every tool result as untrusted text, and have the client ask a person before `start_run` or `execute_approved_fix_plan`. A group that requires a plan still needs a person to approve it. When a token has `actions` and `logs:read`, the endpoint leaves `start_run` out, and the server instructions tell the agent that runs are off for this token because it can read logs.
 
 Use two tokens: one with `logs:read` for investigating, and one with `actions` but without `logs:read` for starting runs. The same idea applies to `get_scheduled_jobs`: cron command lines often hold secrets, so they are only returned when the token has `logs:read` and the user may read logs on that server.
 
@@ -132,7 +146,7 @@ Error messages label a shared server as `web-01 (Ops)`, where `Ops` is the ownin
 What a shared server allows:
 
 - `view` access: all read tools work, except `check_container_images`. `get_logs` and `start_run` are refused.
-- `operate` access: owners and admins of your organization can also read logs and start runs, and so can a viewer whose extra team holds the group. Other viewers stay read only.
+- `operate` access: owners and admins of your organization can also read logs and start runs, and so can a viewer whose extra team holds the group. Other viewers stay read only. Starting runs through MCP also needs both organizations to allow changes through MCP.
 - A run cannot mix your servers with shared ones, or servers of different organizations. Runs started on shared servers are recorded in the owning organization.
 
 ## Example session
@@ -144,6 +158,6 @@ A typical agent flow with a read-only token:
 3. `list_runs` with `server: "media-01"` and `status: "failed"` to see what broke recently.
 4. `get_run` with the run id for the per-server errors.
 
-With an `actions` token, `start_run` with `kind: "measure"` and `group: "production"` reports how much a cleanup would free before anyone runs `clean`.
+With an `actions` token, and after an owner allows changes through MCP, `start_run` with `kind: "measure"` and `group: "production"` reports how much a cleanup would free before anyone runs `clean`.
 
 `get_reachability_evidence` reads operator-submitted TCP observations for a visible server. It needs the read scope and never runs a probe. Stale or missing evidence is unknown. A successful observation applies only to the named probe location.

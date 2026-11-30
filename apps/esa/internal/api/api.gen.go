@@ -1274,9 +1274,14 @@ type CreateShareLinkRequest struct {
 // CreateTokenRequest defines model for CreateTokenRequest.
 type CreateTokenRequest struct {
 	// ExpiresInDays Days until the token expires. Absent means 90.
-	ExpiresInDays *int     `json:"expiresInDays,omitempty"`
-	Name          string   `json:"name"`
-	Scopes        *[]Scope `json:"scopes,omitempty"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// Mcp Make the token for an MCP client. Absent means false.
+	Mcp  *bool  `json:"mcp,omitempty"`
+	Name string `json:"name"`
+
+	// Scopes Absent or empty means read only. read is always added.
+	Scopes *[]Scope `json:"scopes,omitempty"`
 }
 
 // CreatedInvite defines model for CreatedInvite.
@@ -1888,6 +1893,9 @@ type Me struct {
 	// Limits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 	Limits AccountLimits `json:"limits"`
 
+	// McpWrites True when the current account allows changes through MCP. On a shared server the owning organization must allow them too.
+	McpWrites bool `json:"mcpWrites"`
+
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
 
@@ -1990,9 +1998,12 @@ type Organization struct {
 	AdminTeamName string    `json:"adminTeamName"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Id            int64     `json:"id"`
-	MemberCount   int       `json:"memberCount"`
-	Name          string    `json:"name"`
-	Personal      bool      `json:"personal"`
+
+	// McpWrites Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work.
+	McpWrites   bool   `json:"mcpWrites"`
+	MemberCount int    `json:"memberCount"`
+	Name        string `json:"name"`
+	Personal    bool   `json:"personal"`
 
 	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
 	RequireTwoFactor bool `json:"requireTwoFactor"`
@@ -2439,6 +2450,11 @@ type ServiceList struct {
 // ServiceUnit defines model for ServiceUnit.
 type ServiceUnit = proto.Service
 
+// SetMcpWritesRequest defines model for SetMcpWritesRequest.
+type SetMcpWritesRequest struct {
+	Allow bool `json:"allow"`
+}
+
 // ShareAccess defines model for ShareAccess.
 type ShareAccess string
 
@@ -2543,7 +2559,10 @@ type Token struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	Id         int64      `json:"id"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	Name       string     `json:"name"`
+
+	// Mcp Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared.
+	Mcp  bool   `json:"mcp"`
+	Name string `json:"name"`
 
 	// Prefix The first characters of the secret, to recognise it.
 	Prefix    string     `json:"prefix"`
@@ -2946,6 +2965,9 @@ type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 // CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
 type CreateInviteJSONRequestBody = CreateInviteRequest
 
+// SetMcpWritesJSONRequestBody defines body for SetMcpWrites for application/json ContentType.
+type SetMcpWritesJSONRequestBody = SetMcpWritesRequest
+
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = UpdateMemberRequest
 
@@ -3236,6 +3258,9 @@ type ServerInterface interface {
 	// RevokeInvite Revoke a pending invite
 	// (DELETE /org/invites/{inviteId})
 	RevokeInvite(w http.ResponseWriter, r *http.Request, inviteId int64)
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	// (PUT /org/mcp-writes)
+	SetMcpWrites(w http.ResponseWriter, r *http.Request)
 	// ListMembers Members of the current account
 	// (GET /org/members)
 	ListMembers(w http.ResponseWriter, r *http.Request)
@@ -4856,6 +4881,20 @@ func (siw *ServerInterfaceWrapper) RevokeInvite(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeInvite(w, r, inviteId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMcpWrites operation middleware
+func (siw *ServerInterfaceWrapper) SetMcpWrites(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMcpWrites(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6911,6 +6950,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org", wrapper.GetOrganization)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org", wrapper.UpdateOrganization)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/org/two-factor", wrapper.SetOrganizationTwoFactor)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/org/mcp-writes", wrapper.SetMcpWrites)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/org/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/org/members/{userId}", wrapper.RemoveMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/org/members/{userId}", wrapper.UpdateMember)
@@ -9521,6 +9561,45 @@ type RevokeInvitedefaultJSONResponse struct {
 }
 
 func (response RevokeInvitedefaultJSONResponse) VisitRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMcpWritesRequestObject struct {
+	Body *SetMcpWritesJSONRequestBody
+}
+
+type SetMcpWritesResponseObject interface {
+	VisitSetMcpWritesResponse(w http.ResponseWriter) error
+}
+
+type SetMcpWrites200JSONResponse Organization
+
+func (response SetMcpWrites200JSONResponse) VisitSetMcpWritesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMcpWritesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetMcpWritesdefaultJSONResponse) VisitSetMcpWritesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -12447,6 +12526,9 @@ type StrictServerInterface interface {
 	// RevokeInvite Revoke a pending invite
 	// (DELETE /org/invites/{inviteId})
 	RevokeInvite(ctx context.Context, request RevokeInviteRequestObject) (RevokeInviteResponseObject, error)
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	// (PUT /org/mcp-writes)
+	SetMcpWrites(ctx context.Context, request SetMcpWritesRequestObject) (SetMcpWritesResponseObject, error)
 	// ListMembers Members of the current account
 	// (GET /org/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
@@ -14538,6 +14620,37 @@ func (sh *strictHandler) RevokeInvite(w http.ResponseWriter, r *http.Request, in
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeInviteResponseObject); ok {
 		if err := validResponse.VisitRevokeInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMcpWrites operation middleware
+func (sh *strictHandler) SetMcpWrites(w http.ResponseWriter, r *http.Request) {
+	var request SetMcpWritesRequestObject
+
+	var body SetMcpWritesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetMcpWrites(ctx, request.(SetMcpWritesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMcpWrites")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMcpWritesResponseObject); ok {
+		if err := validResponse.VisitSetMcpWritesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

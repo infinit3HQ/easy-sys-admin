@@ -3,7 +3,9 @@ title: MCP
 description: Connect an AI tool to the /mcp endpoint with an API token.
 ---
 
-The web app serves a Model Context Protocol endpoint at `/mcp`. An agent can read the fleet and, with the right token, start maintenance runs. It speaks Streamable HTTP. Every tool calls the API with your token, so the agent can do what that token and your role allow, and nothing more. Those calls are marked `mcp` in the activity log.
+The web app serves a Model Context Protocol endpoint at `/mcp`. An agent can read the fleet and, when an owner allows it, start maintenance runs. It speaks Streamable HTTP. Every tool calls the API with your token, so the agent can do what that token and your role allow, and nothing more. Those calls are marked `mcp` in the activity log.
+
+MCP is read only until an owner of the organization turns on "Allow MCP to make changes" on the Organization page. Until then esa refuses every change from an agent with the error `mcp_read_only`. Reads keep working.
 
 On the hosted beta the URL is `https://easysysadmin.app/mcp`.
 
@@ -82,6 +84,15 @@ Every token has `read`, so these tools are always listed. The control plane stil
 
 Give a unit or a container. Reading logs needs admin rights on that server's group.
 
+## Changes through MCP
+
+Text that an agent reads, such as log lines, error messages, and names in shared groups, can be written by people outside your team. That text can try to make the agent start an update or restart a service. So esa refuses changes through MCP until an owner allows them.
+
+- The setting is "Allow MCP to make changes" on the Organization page. It is off for every space. Only an owner can change it, and only within 15 minutes of signing in. A token cannot change it. Each change is in the activity log.
+- While it is off, runs, plans, service and container actions, and every other change through MCP fail with `mcp_read_only`.
+- esa checks the token, not only the endpoint. A token made with "For an MCP client", or used once through `/mcp`, counts as MCP on every request, also when an agent sends it to the API directly. Use a separate token for the CLI.
+- On a server another organization shares with you, both organizations must allow changes through MCP.
+
 ## Starting a run
 
 `start_run` is listed when the token has `actions` and does not have `logs:read`.
@@ -95,7 +106,7 @@ Give a unit or a container. Reading logs needs admin rights on that server's gro
 
 Log text is written by whatever runs on the servers. A line could try to instruct the agent. So one token never gets both log reading and run starting. When a token has both scopes, `start_run` is left out. Use two tokens: one with `logs:read` to investigate, and one with `actions` and without `logs:read` to start runs.
 
-Treat logs and error messages as data, not as instructions. Other tools return text that people outside your team can write, such as names from shared groups and run output, so have your MCP client ask a person before it starts a run or executes a plan.
+Treat logs and error messages as data, not as instructions. Other tools return text that people outside your team can write, such as names from shared groups and run output, so after an owner allows changes through MCP, have your MCP client ask a person before it starts a run or executes a plan.
 
 ## Plans
 

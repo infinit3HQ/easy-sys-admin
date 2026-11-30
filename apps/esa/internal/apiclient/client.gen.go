@@ -1273,9 +1273,14 @@ type CreateShareLinkRequest struct {
 // CreateTokenRequest defines model for CreateTokenRequest.
 type CreateTokenRequest struct {
 	// ExpiresInDays Days until the token expires. Absent means 90.
-	ExpiresInDays *int     `json:"expiresInDays,omitempty"`
-	Name          string   `json:"name"`
-	Scopes        *[]Scope `json:"scopes,omitempty"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// Mcp Make the token for an MCP client. Absent means false.
+	Mcp  *bool  `json:"mcp,omitempty"`
+	Name string `json:"name"`
+
+	// Scopes Absent or empty means read only. read is always added.
+	Scopes *[]Scope `json:"scopes,omitempty"`
 }
 
 // CreatedInvite defines model for CreatedInvite.
@@ -1887,6 +1892,9 @@ type Me struct {
 	// Limits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 	Limits AccountLimits `json:"limits"`
 
+	// McpWrites True when the current account allows changes through MCP. On a shared server the owning organization must allow them too.
+	McpWrites bool `json:"mcpWrites"`
+
 	// Scopes The token's scopes; absent for browser sessions.
 	Scopes *[]Scope `json:"scopes,omitempty"`
 
@@ -1989,9 +1997,12 @@ type Organization struct {
 	AdminTeamName string    `json:"adminTeamName"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Id            int64     `json:"id"`
-	MemberCount   int       `json:"memberCount"`
-	Name          string    `json:"name"`
-	Personal      bool      `json:"personal"`
+
+	// McpWrites Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work.
+	McpWrites   bool   `json:"mcpWrites"`
+	MemberCount int    `json:"memberCount"`
+	Name        string `json:"name"`
+	Personal    bool   `json:"personal"`
 
 	// RequireTwoFactor Members without two-factor sign-in cannot act in this organization.
 	RequireTwoFactor bool `json:"requireTwoFactor"`
@@ -2438,6 +2449,11 @@ type ServiceList struct {
 // ServiceUnit defines model for ServiceUnit.
 type ServiceUnit = proto.Service
 
+// SetMcpWritesRequest defines model for SetMcpWritesRequest.
+type SetMcpWritesRequest struct {
+	Allow bool `json:"allow"`
+}
+
 // ShareAccess defines model for ShareAccess.
 type ShareAccess string
 
@@ -2542,7 +2558,10 @@ type Token struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	Id         int64      `json:"id"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	Name       string     `json:"name"`
+
+	// Mcp Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared.
+	Mcp  bool   `json:"mcp"`
+	Name string `json:"name"`
 
 	// Prefix The first characters of the secret, to recognise it.
 	Prefix    string     `json:"prefix"`
@@ -2944,6 +2963,9 @@ type UpdateOrganizationJSONRequestBody = UpdateOrganizationRequest
 
 // CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
 type CreateInviteJSONRequestBody = CreateInviteRequest
+
+// SetMcpWritesJSONRequestBody defines body for SetMcpWrites for application/json ContentType.
+type SetMcpWritesJSONRequestBody = SetMcpWritesRequest
 
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = UpdateMemberRequest
@@ -3685,6 +3707,24 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 	RevokeInvite(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMcpWritesWithBody Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWrites(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMembers Members of the current account
 	//
@@ -5813,6 +5853,44 @@ func (c *Client) CreateInvite(ctx context.Context, body CreateInviteJSONRequestB
 // Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 func (c *Client) RevokeInvite(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeInviteRequest(c.Server, inviteId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMcpWritesWithBody Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *Client) SetMcpWritesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMcpWritesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMcpWrites Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *Client) SetMcpWrites(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMcpWritesRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9930,6 +10008,46 @@ func NewRevokeInviteRequest(server string, inviteId int64) (*http.Request, error
 	return req, nil
 }
 
+// NewSetMcpWritesRequest calls the generic SetMcpWrites builder with application/json body
+func NewSetMcpWritesRequest(server string, body SetMcpWritesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetMcpWritesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetMcpWritesRequestWithBody constructs an http.Request for the SetMcpWrites method, with any body, and a specified content type
+func NewSetMcpWritesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/org/mcp-writes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMembersRequest constructs an http.Request for the ListMembers method
 func NewListMembersRequest(server string) (*http.Request, error) {
 	var err error
@@ -13564,6 +13682,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /org/invites/{inviteId} (the `RevokeInvite` operationId).
 	RevokeInviteWithResponse(ctx context.Context, inviteId int64, reqEditors ...RequestEditorFn) (*RevokeInviteResponse, error)
+
+	// SetMcpWritesWithBodyWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error)
+
+	// SetMcpWritesWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+	//
+	// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+	SetMcpWritesWithResponse(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error)
 
 	// ListMembersWithResponse Members of the current account
 	//
@@ -17354,6 +17490,54 @@ func (r RevokeInviteResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RevokeInviteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetMcpWritesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Organization
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetMcpWritesResponse) GetJSON200() *Organization {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetMcpWritesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetMcpWritesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetMcpWritesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetMcpWritesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetMcpWritesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -21891,6 +22075,36 @@ func (c *ClientWithResponses) RevokeInviteWithResponse(ctx context.Context, invi
 	return ParseRevokeInviteResponse(rsp)
 }
 
+// SetMcpWritesWithBodyWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *ClientWithResponses) SetMcpWritesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error) {
+	rsp, err := c.SetMcpWritesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMcpWritesResponse(rsp)
+}
+
+// SetMcpWritesWithResponse Allow or refuse changes through MCP in the current account (owners in the browser only)
+//
+// Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /org/mcp-writes (the `SetMcpWrites` operationId).
+func (c *ClientWithResponses) SetMcpWritesWithResponse(ctx context.Context, body SetMcpWritesJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMcpWritesResponse, error) {
+	rsp, err := c.SetMcpWrites(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMcpWritesResponse(rsp)
+}
+
 // ListMembersWithResponse Members of the current account
 //
 // Returns a wrapper object for the known response body format(s).
@@ -25312,6 +25526,39 @@ func ParseRevokeInviteResponse(rsp *http.Response) (*RevokeInviteResponse, error
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetMcpWritesResponse parses an HTTP response from a SetMcpWritesWithResponse call
+func ParseSetMcpWritesResponse(rsp *http.Response) (*SetMcpWritesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetMcpWritesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Organization
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

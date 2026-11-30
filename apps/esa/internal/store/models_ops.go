@@ -251,11 +251,15 @@ type FixPlan struct {
 // APIToken authenticates the CLI and MCP clients. Only the SHA-256 of the
 // token is stored; Prefix is the first characters, shown in the UI.
 type APIToken struct {
-	ID         int64  `gorm:"primaryKey"`
-	UserID     int64  `gorm:"not null;index"`
-	AccountID  int64  `gorm:"not null"`
-	Name       string `gorm:"not null;size:100"`
-	Scopes     JSON   `gorm:"type:jsonb;not null;default:'[]'"`
+	ID        int64  `gorm:"primaryKey"`
+	UserID    int64  `gorm:"not null;index"`
+	AccountID int64  `gorm:"not null"`
+	Name      string `gorm:"not null;size:100"`
+	Scopes    JSON   `gorm:"type:jsonb;not null;default:'[]'"`
+	// MCP marks a token for an MCP client. Every request with it counts as
+	// MCP, with or without the X-Esa-Client header. Set at creation or on
+	// the first request through MCP, and never cleared.
+	MCP        bool   `gorm:"not null;default:false"`
 	TokenHash  []byte `gorm:"not null;uniqueIndex"`
 	Prefix     string `gorm:"not null"`
 	LastUsedAt *time.Time

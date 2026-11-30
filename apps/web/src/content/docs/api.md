@@ -168,6 +168,7 @@ Every user has one personal space, private to them. An organization is a space w
 | PATCH | `/org` | Session or token | Rename the current account or its two built-in teams (owners and admins) |
 | DELETE | `/org` | Session or token | Delete the current organization with its servers, groups and history (owners only; not the personal space) |
 | PUT | `/org/two-factor` | Session or token | Require two-factor sign-in of every member of the current organization (owners only, browser sessions signed in within 15 minutes). The owner must have it on first. |
+| PUT | `/org/mcp-writes` | Session or token | Allow or refuse changes through MCP in the current account (owners in the browser only) |
 | GET | `/org/members` | Session or token | Members of the current account |
 | PATCH | `/org/members/{userId}` | Session or token | Change a member's role. Owners and admins move people between admin and viewer; only owners grant or take away owner. An organization always keeps at least one owner. |
 | DELETE | `/org/members/{userId}` | Session or token | Remove a member (owners and admins; only owners remove owners), or leave the organization (your own user id). The last owner cannot leave. |
