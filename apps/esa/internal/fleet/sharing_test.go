@@ -734,3 +734,62 @@ func TestShareRunMetadata(t *testing.T) {
 		t.Errorf("owner filter on own server = %v", got)
 	}
 }
+
+// An MCP change on a shared server needs both the acting organization and
+// the owning organization to allow changes through MCP. Reads need neither.
+func TestShareOperateMCPWrites(t *testing.T) {
+	f := newShareFixture(t)
+	s := f.s
+	ctx := context.Background()
+	f.accept(t, "operate")
+	// Bob becomes an owner of team b, so he can change its setting.
+	s.db.Model(&store.Membership{}).Where("account_id = ? AND user_id = ?", f.teamB, f.bob.UserID).Update("role", string(RoleOwner))
+	ownerB := f.bob
+	ownerB.Role = RoleOwner
+
+	setWrites := func(owner Actor, allow bool) {
+		t.Helper()
+		if _, err := s.SetMCPWrites(ctx, fresh(owner), allow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() error {
+		agent := mcpActor(s, f.bob, ScopeActions)
+		_, err := s.StartRun(ctx, agent, RunRequest{Kind: RunMeasure, GroupID: &f.group.ID})
+		return err
+	}
+
+	wantMCPReadOnly(t, "neither allows", start(), false)
+	if _, err := s.GetServer(ctx, mcpActor(s, f.bob, ScopeActions), f.shared.ID); err != nil {
+		t.Errorf("reading a shared server through MCP: %v", err)
+	}
+
+	setWrites(f.alice, true)
+	wantMCPReadOnly(t, "only the owner allows", start(), false)
+
+	setWrites(f.alice, false)
+	setWrites(ownerB, true)
+	wantMCPReadOnly(t, "only the acting organization allows", start(), true)
+	agent := mcpActor(s, f.bob, ScopeActions)
+	_, err := s.StartRun(ctx, agent, RunRequest{Kind: RunMeasure, ServerIDs: []int64{f.shared.ID}})
+	wantMCPReadOnly(t, "server run, only the acting organization allows", err, true)
+	wantMCPReadOnly(t, "service action on a shared server", s.ServiceAction(ctx, agent, f.shared.ID, "nginx.service", "restart"), true)
+	wantMCPReadOnly(t, "container action on a shared server", s.ContainerAction(ctx, agent, f.shared.ID, "app", "restart", ""), true)
+	if n := auditCount(t, s, f.teamA, "run.start", 0); n != 0 {
+		t.Errorf("refused runs wrote %d run.start entries in the owner", n)
+	}
+
+	// The acting organization's own servers follow only its own setting.
+	if _, err := s.StartRun(ctx, agent, RunRequest{Kind: RunMeasure, ServerIDs: []int64{f.bobServer.ID}}); err != nil {
+		t.Errorf("own server run with the acting organization allowing it: %v", err)
+	}
+
+	setWrites(f.alice, true)
+	if err := start(); err != nil {
+		t.Errorf("both allow: %v", err)
+	}
+	s.Wait()
+	if n := auditCount(t, s, f.teamA, "run.start", f.teamB); n != 1 {
+		t.Errorf("owner run.start audit = %d, want 1", n)
+	}
+}

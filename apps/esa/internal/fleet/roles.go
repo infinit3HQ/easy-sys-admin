@@ -99,7 +99,15 @@ func (r *roleCache) canOperate(ctx context.Context, acc Access, groupID *int64, 
 		if acc == AccessOperate {
 			ownMin = RoleAdmin
 		}
-		return canAct(r.a, role, ownMin, scope)
+		if err := canAct(r.a, role, ownMin, scope); err != nil {
+			return err
+		}
+		if acc == AccessOperate && scope == ScopeActions {
+			// The change lands in the owning organization, so its setting
+			// applies as well as the actor's.
+			return r.s.ownerAllowsMCPWrite(ctx, r.a, groupID)
+		}
+		return nil
 	case AccessView:
 		return ErrForbidden
 	}
@@ -116,6 +124,9 @@ func (s *Service) roleOn(ctx context.Context, a Actor, groupID *int64) (Role, er
 func canAct(a Actor, role Role, min Role, scope Scope) error {
 	if !role.AtLeast(min) || !a.hasScope(scope) {
 		return ErrForbidden
+	}
+	if scope == ScopeActions {
+		return CheckMCPWrite(a)
 	}
 	return nil
 }

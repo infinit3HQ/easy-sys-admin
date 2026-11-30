@@ -53,6 +53,8 @@ func toMe(me fleet.Me, a fleet.Actor) Me {
 		Accounts: mapSlice(me.Accounts, toMembership),
 		ViaToken: a.TokenID != 0,
 		Limits:   AccountLimits{MaxServers: me.MaxServers, MaxOrganizations: me.MaxOrganizations},
+		// For a token this is the account setting read when it was checked.
+		McpWrites: me.Current.Account.MCPWrites,
 	}
 	if a.TokenID != 0 {
 		scopes := make([]Scope, 0, len(a.Scopes))
@@ -268,7 +270,7 @@ func toToken(t fleet.TokenView) Token {
 		scopes = append(scopes, Scope(s))
 	}
 	return Token{
-		Id: t.ID, Name: t.Name, Scopes: scopes, Prefix: t.Prefix, LastUsedAt: t.LastUsedAt,
+		Id: t.ID, Name: t.Name, Scopes: scopes, Mcp: t.MCP, Prefix: t.Prefix, LastUsedAt: t.LastUsedAt,
 		ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, CreatedAt: t.CreatedAt,
 	}
 }

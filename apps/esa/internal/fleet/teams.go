@@ -46,6 +46,8 @@ type OrgView struct {
 	// Display names of the built-in teams (the admin and viewer roles).
 	AdminTeamName  string
 	ViewerTeamName string
+	// MCPWrites is whether MCP may make changes in this account.
+	MCPWrites bool
 }
 
 // OrgUpdate changes an organization. Nil fields stay as they are.
@@ -863,7 +865,7 @@ func orgView(ctx context.Context, db *gorm.DB, m store.Membership) (OrgView, err
 	}
 	return OrgView{ID: m.Account.ID, Name: m.Account.Name, Personal: m.Account.Personal(), Role: Role(m.Role),
 		MemberCount: int(n), CreatedAt: m.Account.CreatedAt,
-		AdminTeamName: m.Account.AdminTeamName, ViewerTeamName: m.Account.ViewerTeamName}, nil
+		AdminTeamName: m.Account.AdminTeamName, ViewerTeamName: m.Account.ViewerTeamName, MCPWrites: m.Account.MCPWrites}, nil
 }
 
 // listMembers returns the account's members, owners first; userID limits it to one.

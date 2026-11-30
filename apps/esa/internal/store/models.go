@@ -177,6 +177,9 @@ type Account struct {
 	WarningTimezone string `gorm:"not null;default:'UTC'"`
 	// WarningDigestAt is when the last daily warning summary was claimed.
 	WarningDigestAt *time.Time
+	// MCPWrites lets requests through MCP, and requests with a token made
+	// for MCP, change things in this account. Off unless an owner turns it on.
+	MCPWrites bool `gorm:"not null;default:false"`
 
 	PersonalUser *User `gorm:"foreignKey:PersonalOf;constraint:OnDelete:CASCADE"`
 }

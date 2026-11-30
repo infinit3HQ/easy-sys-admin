@@ -125,6 +125,8 @@ Create a token under Settings, API tokens. Copy it then. It is stored as a hash 
 | `actions`   | Runs, service and container actions, reboots, update checks | An admin, or a viewer who is in at least one extra team |
 | `admin`     | Servers, groups, alert rules, channels, certificates        | An admin                                                |
 
+A new token has only `read`. Add the other scopes only when you need them. A token made "For an MCP client" counts as MCP on every request, and MCP can change nothing until an owner turns on "Allow MCP to make changes". Turn it off for a CLI token.
+
 A token works in the space where it was created. Demoting or removing a member limits or disables their tokens at once. A token cannot create or revoke tokens, and cannot create or accept invites or share links.
 
 ## Audit log

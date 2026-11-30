@@ -10,7 +10,7 @@ import (
 
 func toOrganization(o fleet.OrgView) Organization {
 	return Organization{Id: o.ID, Name: o.Name, Personal: o.Personal, Role: Role(o.Role), MemberCount: o.MemberCount,
-		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName}
+		CreatedAt: o.CreatedAt, AdminTeamName: o.AdminTeamName, ViewerTeamName: o.ViewerTeamName, McpWrites: o.MCPWrites}
 }
 
 func toMember(m fleet.MemberView) Member {
@@ -78,6 +78,21 @@ func (h *Handlers) UpdateOrganization(ctx context.Context, req UpdateOrganizatio
 		return nil, err
 	}
 	return UpdateOrganization200JSONResponse(toOrganization(o)), nil
+}
+
+func (h *Handlers) SetMcpWrites(ctx context.Context, req SetMcpWritesRequestObject) (SetMcpWritesResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, &fleet.ValidationError{Field: "allow", Message: "is required"}
+	}
+	o, err := h.fleet.SetMCPWrites(ctx, a, req.Body.Allow)
+	if err != nil {
+		return nil, err
+	}
+	return SetMcpWrites200JSONResponse(toOrganization(o)), nil
 }
 
 func (h *Handlers) DeleteOrganization(ctx context.Context, req DeleteOrganizationRequestObject) (DeleteOrganizationResponseObject, error) {

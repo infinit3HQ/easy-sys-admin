@@ -15,6 +15,9 @@ info:
     Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
     Codes: `bad_request` (400), `unauthorized` (401), `forbidden` (403),
     `not_found` (404), `conflict` (409), `unavailable` (502).
+    `mcp_read_only` (403) means the request came through MCP, or with a
+    token made for MCP, and the organization does not allow changes through
+    MCP (see setMcpWrites).
   license:
     name: AGPL-3.0-only
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -156,6 +159,25 @@ paths:
       responses:
         '204':
           description: Deleted. Sessions working in it move to the caller's personal space.
+        default: { $ref: '#/components/responses/Error' }
+
+  /org/mcp-writes:
+    put:
+      operationId: setMcpWrites
+      summary: Allow or refuse changes through MCP in the current account (owners in the browser only)
+      description: Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+      tags: [organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetMcpWritesRequest' }
+      responses:
+        '200':
+          description: The organization
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Organization' }
         default: { $ref: '#/components/responses/Error' }
 
   /org/members:
@@ -2228,7 +2250,7 @@ components:
 
     Me:
       type: object
-      required: [user, account, accounts, viaToken, limits]
+      required: [user, account, accounts, viaToken, limits, mcpWrites]
       properties:
         user: { $ref: '#/components/schemas/User' }
         account: { $ref: '#/components/schemas/AccountMembership' }
@@ -2241,6 +2263,9 @@ components:
           type: array
           description: The token's scopes; absent for browser sessions.
           items: { $ref: '#/components/schemas/Scope' }
+        mcpWrites:
+          type: boolean
+          description: True when the current account allows changes through MCP. On a shared server the owning organization must allow them too.
 
     SwitchAccountRequest:
       type: object
@@ -2264,7 +2289,7 @@ components:
 
     Organization:
       type: object
-      required: [id, name, personal, role, memberCount, adminTeamName, viewerTeamName, createdAt]
+      required: [id, name, personal, role, memberCount, adminTeamName, viewerTeamName, mcpWrites, createdAt]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -2273,7 +2298,16 @@ components:
         memberCount: { type: integer }
         adminTeamName: { type: string, description: Display name of the built-in team holding everyone with the admin role. }
         viewerTeamName: { type: string, description: Display name of the built-in team holding everyone with the viewer role. }
+        mcpWrites:
+          type: boolean
+          description: Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work.
         createdAt: { type: string, format: date-time }
+
+    SetMcpWritesRequest:
+      type: object
+      required: [allow]
+      properties:
+        allow: { type: boolean }
 
     TeamInput:
       type: object
@@ -4074,11 +4108,14 @@ components:
 
     Token:
       type: object
-      required: [id, name, scopes, prefix, createdAt]
+      required: [id, name, scopes, mcp, prefix, createdAt]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         scopes: { type: array, items: { $ref: '#/components/schemas/Scope' } }
+        mcp:
+          type: boolean
+          description: Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared.
         prefix: { type: string, description: 'The first characters of the secret, to recognise it.' }
         lastUsedAt: { type: string, format: date-time, nullable: true }
         expiresAt: { type: string, format: date-time, nullable: true }
@@ -4096,7 +4133,11 @@ components:
       required: [name]
       properties:
         name: { type: string }
-        scopes: { type: array, items: { $ref: '#/components/schemas/Scope' } }
+        scopes:
+          type: array
+          description: Absent or empty means read only. read is always added.
+          items: { $ref: '#/components/schemas/Scope' }
+        mcp: { type: boolean, description: Make the token for an MCP client. Absent means false. }
         expiresInDays: { type: integer, minimum: 1, maximum: 365, description: Days until the token expires. Absent means 90. }
 
     CreatedToken:

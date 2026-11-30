@@ -68,6 +68,10 @@ type Actor struct {
 	// SignedInAt is when this browser session was created. Nil for tokens,
 	// tests, and scheduled work. Plan approval requires it to be recent.
 	SignedInAt *time.Time
+	// MCPWrites is the setting of the actor's account, read when the
+	// request was authenticated. With Source mcp and MCPWrites false, every
+	// change is refused (see CheckMCPWrite).
+	MCPWrites bool
 }
 
 // System is the actor for scheduled work.
@@ -79,10 +83,14 @@ func (a Actor) hasScope(s Scope) bool {
 	return a.Scopes == nil || slices.Contains(a.Scopes, s)
 }
 
-// can checks a role and a scope together.
+// can checks a role and a scope together. The actions scope is always a
+// change, so it also checks that MCP may make changes.
 func (a Actor) can(min Role, s Scope) error {
 	if !a.Role.AtLeast(min) || !a.hasScope(s) {
 		return ErrForbidden
+	}
+	if s == ScopeActions {
+		return CheckMCPWrite(a)
 	}
 	return nil
 }

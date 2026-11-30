@@ -91,6 +91,26 @@ export interface paths {
         patch: operations["updateOrganization"];
         trace?: never;
     };
+    "/org/mcp-writes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or refuse changes through MCP in the current account (owners in the browser only)
+         * @description Needs a browser sign-in from the last 15 minutes; returns HTTP 409 with code reauth_required otherwise. API tokens are refused.
+         */
+        put: operations["setMcpWrites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/members": {
         parameters: {
             query?: never;
@@ -1886,6 +1906,8 @@ export interface components {
             limits: components["schemas"]["AccountLimits"];
             /** @description The token's scopes; absent for browser sessions. */
             scopes?: components["schemas"]["Scope"][];
+            /** @description True when the current account allows changes through MCP. On a shared server the owning organization must allow them too. */
+            mcpWrites: boolean;
         };
         SwitchAccountRequest: {
             /** Format: int64 */
@@ -1915,8 +1937,13 @@ export interface components {
             adminTeamName: string;
             /** @description Display name of the built-in team holding everyone with the viewer role. */
             viewerTeamName: string;
+            /** @description Requests through MCP, and requests with a token made for MCP, may change things. Off by default; reads always work. */
+            mcpWrites: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        SetMcpWritesRequest: {
+            allow: boolean;
         };
         TeamInput: {
             name: string;
@@ -3454,6 +3481,8 @@ export interface components {
             id: number;
             name: string;
             scopes: components["schemas"]["Scope"][];
+            /** @description Every request with this token counts as MCP, including calls to /api without the X-Esa-Client header. Set at creation, or the first time the token is used through MCP, and never cleared. */
+            mcp: boolean;
             /** @description The first characters of the secret, to recognise it. */
             prefix: string;
             /** Format: date-time */
@@ -3470,7 +3499,10 @@ export interface components {
         };
         CreateTokenRequest: {
             name: string;
+            /** @description Absent or empty means read only. read is always added. */
             scopes?: components["schemas"]["Scope"][];
+            /** @description Make the token for an MCP client. Absent means false. */
+            mcp?: boolean;
             /** @description Days until the token expires. Absent means 90. */
             expiresInDays?: number;
         };
@@ -3692,6 +3724,31 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMcpWrites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMcpWritesRequest"];
             };
         };
         responses: {

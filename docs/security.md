@@ -86,7 +86,8 @@ API tokens are for the CLI and MCP clients (`apps/esa/internal/fleet/tokens.go`)
 | `actions`   | Runs, service and container actions, reboots, update checks | admin, or a viewer in at least 1 team |
 | `admin`     | Servers, groups, alert rules, channels, certificates        | admin                                 |
 
-- Every token has `read`; it is added if missing.
+- Every token has `read`; it is added if missing. A token created without scopes has only `read`, and the Settings page starts with only `read` selected. `logs:read`, `actions`, and `admin` are opt-in.
+- A token can be an MCP token (`api_tokens.mcp`). Every request with it counts as MCP, with or without the `X-Esa-Client: mcp` header, and is limited by the account's "Allow MCP to make changes" setting. A token is an MCP token when it is created with "For an MCP client" (the default in Settings) or the first time it is used through MCP. The flag is never cleared. See [MCP](#mcp).
 - A token expires after 1 to 365 days. The default is 90 days. Every new token expires.
 - The secret is shown once. The database keeps its SHA-256 and a 10 character prefix for display.
 - Scopes apply on top of the user's role, and the role is read at each request. Demoting or removing a member limits or disables their tokens at once. Browser sessions are limited by role only.
@@ -97,6 +98,18 @@ API tokens are for the CLI and MCP clients (`apps/esa/internal/fleet/tokens.go`)
 ## MCP
 
 The MCP server at `/mcp` runs in the web app (`apps/web/src/server/mcp.ts`). It has no access of its own. Every tool calls the control plane API with the caller's API token, so an agent can do what that token and its user's role allow and nothing more. Calls are recorded in the audit log with source `mcp`.
+
+### Changes through MCP
+
+Each account has the setting "Allow MCP to make changes" (`accounts.mcp_writes`). It is off by default, for new and existing accounts. While it is off, the control plane refuses every change from an MCP request with `403` and code `mcp_read_only`:
+
+- `mcpReadOnly` in `apps/esa/internal/api/handlers.go` refuses every `/api/v1` request whose method is not `GET` or `HEAD`. It fails closed, so a new write endpoint is covered without a code change.
+- `can` and `canAct` in fleet refuse every use of the `actions` scope (`CheckMCPWrite` in `apps/esa/internal/fleet/mcp.go`).
+- On a group or server shared with `operate` access, `canOperate` in `apps/esa/internal/fleet/roles.go` also requires the owning organization's setting. Both organizations must allow it.
+
+A request is from MCP when its token is an MCP token, not only when it carries the `X-Esa-Client: mcp` header. The header is set by the client, so on its own it could be left out by calling `/api` directly. `AuthenticateToken` in `apps/esa/internal/fleet/tokens.go` therefore treats the header as a one-way switch: a request with it marks the token as an MCP token for good (audit entry `token.mark_mcp`), and every later request with that token is MCP whatever its headers say. Tokens made with "For an MCP client" start as MCP tokens. A token that was never used through MCP is not affected, so the CLI keeps working with its own token.
+
+Only an owner can change the setting, in the web app, within 15 minutes of signing in (the same check as outbound agent management). API tokens get `403`. Each change writes `account.mcp_writes` with the new value. Tests: `apps/esa/internal/fleet/mcp_test.go`, `TestShareOperateMCPWrites` in `sharing_test.go`, and `apps/esa/internal/api/mcp_test.go`.
 
 ### Plans
 
@@ -117,7 +130,7 @@ The tools a client sees depend on the token's scopes:
 | `get_logs`                                                                                                                                                                                                                                                                     | The token has `logs:read`                             |
 | `start_run` (`measure`, `clean`, or `update`)                                                                                                                                                                                                                                  | The token has `actions` and does not have `logs:read` |
 
-`start_run` is hidden when a token also has `logs:read` because log lines are written by whatever runs on the servers. Text in a log can try to instruct the agent, for example to start an update run. Keeping log reading and run starting on separate tokens narrows that path, but does not close it. Other read tools also return text that people other than the operator control, for example names from groups another organization shares, notice messages, and run output. Key comments are left out of `get_access_report` and `get_offboarding_report` for a token that can start runs. A token with `actions` can still start a run after reading such text. A group that requires a plan is protected because a person must approve the plan. The server instructions tell the agent to treat server output as untrusted data, and an MCP client should ask a person before it calls `start_run` or `execute_approved_fix_plan`. This rule is specific to MCP; the API and CLI accept a token with both scopes. `start_run` also refuses groups and servers shared with view access only, and it has no `reboot` run kind. A direct `update` run still reboots when the group has "reboot if required" turned on. A plan reboots only if the approved plan says so.
+`start_run` is hidden when a token also has `logs:read` because log lines are written by whatever runs on the servers. Text in a log can try to instruct the agent, for example to start an update run. Keeping log reading and run starting on separate tokens narrows that path, but does not close it. The setting above closes it while it is off. Other read tools also return text that people other than the operator control, for example names from groups another organization shares, notice messages, and run output. Key comments are left out of `get_access_report` and `get_offboarding_report` for a token that can start runs. Once an owner allows changes through MCP, a token with `actions` can start a run after reading such text. A group that requires a plan is protected because a person must approve the plan. The server instructions tell the agent to treat server output as untrusted data, and an MCP client should ask a person before it calls `start_run` or `execute_approved_fix_plan`. This rule is specific to MCP; the API and CLI accept a token with both scopes. `start_run` also refuses groups and servers shared with view access only, and it has no `reboot` run kind. A direct `update` run still reboots when the group has "reboot if required" turned on. A plan reboots only if the approved plan says so.
 
 ## CSRF and cross-origin requests
 
@@ -321,4 +334,5 @@ These items came out of a review of the code and the deploy pipeline. Each has a
 - **OIDC providers.** esa links a provider sign-in to an existing account by a verified email address. It trusts the provider's `email_verified` claim, so use only providers that verify addresses.
 - **Agent credential lifetime.** An agent credential lasts a year and is a bearer token until rotated.
 - **Debian `staff` group.** On Debian-family hosts members of `staff` can write `/usr/local/lib`, where the helper lives. They are already close to root on such hosts.
-- **Prompt injection through MCP.** See [mcp.md](mcp.md). Have your client ask a person before it starts a run.
+- **Prompt injection through MCP after an owner allows changes.** Changes through MCP are refused until an owner turns on "Allow MCP to make changes". After that, text in logs and other tool results can still steer an agent into starting a run. Have your client ask a person before it starts a run. See [mcp.md](mcp.md).
+- **Tokens never used through MCP.** A token made without "For an MCP client" and never sent through `/mcp` is a normal API token. If you paste such a token into an agent that calls `/api` itself, the MCP setting does not apply to it. Give agents tokens made for MCP.
