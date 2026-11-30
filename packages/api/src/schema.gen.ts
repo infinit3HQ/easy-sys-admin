@@ -453,6 +453,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/servers/{serverId}/kept-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete the sudo login kept for a server
+         * @description Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+         */
+        delete: operations["deleteKeptLogin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/servers/{serverId}/metrics": {
         parameters: {
             query?: never;
@@ -1956,6 +1978,8 @@ export interface components {
             maxServers: number;
             /** @description Organizations one person can own, not counting their personal space. */
             maxOrganizations: number;
+            /** @description How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL). */
+            keptLoginTtlSeconds: number;
         };
         Me: {
             user: components["schemas"]["User"];
@@ -2504,7 +2528,13 @@ export interface components {
             hostsControlPlane: boolean;
             /** @description Container name prefixes that need typed confirmation. Empty means the defaults (traefik, authentik, portainer, crowdsec). */
             protectedContainers: string[];
+            /** @description A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares. */
             hasStoredLogin: boolean;
+            /**
+             * Format: date-time
+             * @description When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+             */
+            keptLoginExpiresAt?: string | null;
             /** @description A short note kept in the control plane. It is not sent to the server. */
             note: string;
             /** Format: date-time */
@@ -2553,7 +2583,7 @@ export interface components {
             /** @example ssh-ed25519 */
             keyType: string;
         };
-        /** @description A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. */
+        /** @description A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL. */
         Login: {
             username: string;
             /**
@@ -2580,7 +2610,7 @@ export interface components {
             hostKey: string;
             login: components["schemas"]["Login"];
             /**
-             * @description Store the login encrypted for later helper updates (owners only).
+             * @description Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
              * @default false
              */
             keepLogin: boolean;
@@ -2624,6 +2654,11 @@ export interface components {
         };
         ReinstallRequest: {
             login?: components["schemas"]["Login"];
+            /**
+             * @description Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+             * @default false
+             */
+            keepLogin: boolean;
         };
         MetricPoint: {
             /** Format: date-time */
@@ -4414,6 +4449,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Server"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteKeptLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

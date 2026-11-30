@@ -52,7 +52,7 @@ func toMe(me fleet.Me, a fleet.Actor) Me {
 		Account:  toMembership(me.Current),
 		Accounts: mapSlice(me.Accounts, toMembership),
 		ViaToken: a.TokenID != 0,
-		Limits:   AccountLimits{MaxServers: me.MaxServers, MaxOrganizations: me.MaxOrganizations},
+		Limits:   AccountLimits{MaxServers: me.MaxServers, MaxOrganizations: me.MaxOrganizations, KeptLoginTtlSeconds: int(me.KeptLoginTTL / time.Second)},
 	}
 	if a.TokenID != 0 {
 		scopes := make([]Scope, 0, len(a.Scopes))
@@ -72,7 +72,7 @@ func toServer(v fleet.ServerView) Server {
 		HostKeyFingerprint: v.HostKeyFingerprint, HelperVersion: v.HelperVersion, Arch: v.Arch,
 		HelperMissing: ptrTo(nonNil(v.HelperMissing)), HelperCheckedAt: v.HelperCheckedAt,
 		HostsControlPlane: v.HostsControlPlane, ProtectedContainers: nonNil(v.ProtectedContainers),
-		HasStoredLogin: v.HasStoredLogin, Note: v.Note, CreatedAt: v.CreatedAt, Status: ServerStatus(v.Status),
+		HasStoredLogin: v.HasStoredLogin, KeptLoginExpiresAt: v.KeptLoginExpiresAt, Note: v.Note, CreatedAt: v.CreatedAt, Status: ServerStatus(v.Status),
 		Reasons: nonNil(v.Reasons), LastSeenAt: v.LastSeenAt, LastError: v.LastError,
 		HostKeyMismatch: v.HostKeyMismatch, PresentedFingerprint: v.PresentedFingerprint,
 		Access: groupAccess(v.Access), OwnerTeam: optional(v.OwnerTeam), YourRole: EffectiveRole(v.YourRole),

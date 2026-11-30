@@ -205,6 +205,27 @@ func TestReportRetentionIsExplicitAndAtLeastOneDay(t *testing.T) {
 	}
 }
 
+func TestKeptLoginTTL(t *testing.T) {
+	m := base()
+	cfg, err := parse(env(m))
+	if err != nil || cfg.KeptLoginTTL != 24*time.Hour {
+		t.Fatalf("default = %s, %v", cfg.KeptLoginTTL, err)
+	}
+	for v, want := range map[string]time.Duration{"5m": 5 * time.Minute, "720h": 720 * time.Hour, "2h30m": 150 * time.Minute} {
+		m["ESA_KEPT_LOGIN_TTL"] = v
+		cfg, err := parse(env(m))
+		if err != nil || cfg.KeptLoginTTL != want {
+			t.Errorf("ESA_KEPT_LOGIN_TTL=%s: got %s, %v", v, cfg.KeptLoginTTL, err)
+		}
+	}
+	for _, v := range []string{"4m59s", "721h", "0", "-1h", "day"} {
+		m["ESA_KEPT_LOGIN_TTL"] = v
+		if _, err := parse(env(m)); err == nil || !strings.Contains(err.Error(), "ESA_KEPT_LOGIN_TTL") {
+			t.Errorf("ESA_KEPT_LOGIN_TTL=%s: want an error naming the setting, got %v", v, err)
+		}
+	}
+}
+
 // Private addresses are on by default only when nobody outside the operator
 // can sign in. A provider with no allow list lets any account of that
 // provider in, whatever ESA_SIGNUP says.

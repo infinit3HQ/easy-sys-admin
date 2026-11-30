@@ -148,7 +148,7 @@ func TestTeamGrantsGroupAdmin(t *testing.T) {
 	wantErr(t, "DeleteServer", s.DeleteServer(ctx, f.vic, f.gSrv.ID, false), ErrForbidden)
 	_, err = s.AcceptHostKey(ctx, f.vic, f.gSrv.ID, "SHA256:x")
 	wantErr(t, "AcceptHostKey", err, ErrForbidden)
-	_, err = s.ReinstallHelper(ctx, f.vic, f.gSrv.ID, nil)
+	_, err = s.ReinstallHelper(ctx, f.vic, f.gSrv.ID, nil, false)
 	wantErr(t, "ReinstallHelper", err, ErrForbidden)
 	_, err = s.NewEnrollToken(ctx, f.vic, f.gSrv.ID)
 	wantErr(t, "NewEnrollToken", err, ErrForbidden)

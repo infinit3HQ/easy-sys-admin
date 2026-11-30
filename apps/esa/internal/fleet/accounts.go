@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/store"
 )
@@ -16,6 +17,8 @@ type Me struct {
 	// MaxServers and MaxOrganizations are the caps for this install.
 	MaxServers       int
 	MaxOrganizations int
+	// KeptLoginTTL is how long a kept sudo login lasts on this install.
+	KeptLoginTTL time.Duration
 }
 
 // Me returns the caller's user, current account, and memberships.
@@ -30,7 +33,7 @@ func (s *Service) Me(ctx context.Context, a Actor) (Me, error) {
 	}
 	for _, m := range ms {
 		if m.Account.ID == a.AccountID {
-			return Me{User: u, Current: m, Accounts: ms, MaxServers: s.maxServers, MaxOrganizations: s.maxOrgs}, nil
+			return Me{User: u, Current: m, Accounts: ms, MaxServers: s.maxServers, MaxOrganizations: s.maxOrgs, KeptLoginTTL: s.keptLoginTTL}, nil
 		}
 	}
 	return Me{}, ErrForbidden

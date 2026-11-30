@@ -54,3 +54,13 @@ export function dateTime(iso: string | undefined | null): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
+
+/** A whole length of time in words: "24 hours", "30 days", "90 minutes". */
+export function span(seconds: number): string {
+  if (seconds >= 2 * 86400 && seconds % 86400 === 0)
+    return plural(seconds / 86400, 'day')
+  if (seconds >= 3600 && seconds % 3600 === 0)
+    return plural(seconds / 3600, 'hour')
+  if (seconds % 60 === 0) return plural(seconds / 60, 'minute')
+  return duration(seconds)
+}

@@ -35,7 +35,17 @@ type Store struct {
 	sqlDB       *sql.DB
 	runLocks    *sql.DB
 	serverLocks *sql.DB
+	// keptLoginTTL is the expiry postMigrate gives kept logins that have none.
+	keptLoginTTL time.Duration
 }
+
+// DefaultKeptLoginTTL is how long a kept sudo login lasts when
+// ESA_KEPT_LOGIN_TTL is not set.
+const DefaultKeptLoginTTL = 24 * time.Hour
+
+// SetKeptLoginTTL sets the expiry Migrate gives kept logins stored before
+// logins expired. Call it before Migrate. Zero uses DefaultKeptLoginTTL.
+func (s *Store) SetKeptLoginTTL(d time.Duration) { s.keptLoginTTL = d }
 
 // Open connects to PostgreSQL. databaseURL is a libpq URL or keyword/value
 // string, for example postgres://esa@localhost:5432/esa?sslmode=disable.

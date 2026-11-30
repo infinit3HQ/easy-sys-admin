@@ -958,6 +958,9 @@ type AccessReport = proto.AccessReport
 
 // AccountLimits Caps for the signed-in user. The hosted beta sets these lower; a self-hosted install keeps the defaults.
 type AccountLimits struct {
+	// KeptLoginTtlSeconds How long a sudo login kept with keepLogin lasts before esa deletes it (ESA_KEPT_LOGIN_TTL).
+	KeptLoginTtlSeconds int `json:"keptLoginTtlSeconds"`
+
 	// MaxOrganizations Organizations one person can own, not counting their personal space.
 	MaxOrganizations int `json:"maxOrganizations"`
 
@@ -1026,10 +1029,10 @@ type AddServerRequest struct {
 	HostKey           string `json:"hostKey"`
 	HostsControlPlane *bool  `json:"hostsControlPlane,omitempty"`
 
-	// KeepLogin Store the login encrypted for later helper updates (owners only).
+	// KeepLogin Store the login encrypted for later helper updates (owners only). It expires after ESA_KEPT_LOGIN_TTL.
 	KeepLogin *bool `json:"keepLogin,omitempty"`
 
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login Login  `json:"login"`
 	Name  string `json:"name"`
 	Port  *int   `json:"port,omitempty"`
@@ -1836,7 +1839,7 @@ type LogList struct {
 	Items []LogLine `json:"items"`
 }
 
-// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 type Login struct {
 	Passphrase *string `json:"passphrase,omitempty"`
 
@@ -2153,7 +2156,10 @@ type RecoveryReport = proto.RecoveryReport
 
 // ReinstallRequest defines model for ReinstallRequest.
 type ReinstallRequest struct {
-	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set.
+	// KeepLogin Keep the login given here for later reinstalls, replacing any kept one, with a fresh expiry of ESA_KEPT_LOGIN_TTL (owners only). Needs login.
+	KeepLogin *bool `json:"keepLogin,omitempty"`
+
+	// Login A one-time sudo-capable login. Used to install esa-helper, then discarded unless keepLogin is set. A kept login expires after ESA_KEPT_LOGIN_TTL.
 	Login *Login `json:"login,omitempty"`
 }
 
@@ -2312,22 +2318,27 @@ type Server struct {
 	Enrollment ServerEnrollment  `json:"enrollment"`
 
 	// Exposure Hourly summary of public listeners and a few SSH and sudo flags. Null until the first collection. User lists and login addresses are not stored.
-	Exposure       *Exposure `json:"exposure,omitempty"`
-	GroupId        *int64    `json:"groupId,omitempty"`
-	GroupName      *string   `json:"groupName,omitempty"`
-	HasStoredLogin bool      `json:"hasStoredLogin"`
+	Exposure  *Exposure `json:"exposure,omitempty"`
+	GroupId   *int64    `json:"groupId,omitempty"`
+	GroupName *string   `json:"groupName,omitempty"`
+
+	// HasStoredLogin A sudo login is kept for this server and has not expired. Always false for viewers and for servers another organization shares.
+	HasStoredLogin bool `json:"hasStoredLogin"`
 
 	// HelperCheckedAt When the helper last said which actions it has. Null when it was never asked.
 	HelperCheckedAt *time.Time `json:"helperCheckedAt,omitempty"`
 
 	// HelperMissing Helper actions this control plane has that the installed helper does not. Reinstall the helper to add them. Empty when it has every action; actions a helper never reported are judged by the actions helpers had before they reported a list.
-	HelperMissing      *[]string      `json:"helperMissing,omitempty"`
-	HelperVersion      string         `json:"helperVersion"`
-	Host               string         `json:"host"`
-	HostKeyFingerprint string         `json:"hostKeyFingerprint"`
-	HostKeyMismatch    bool           `json:"hostKeyMismatch"`
-	HostsControlPlane  bool           `json:"hostsControlPlane"`
-	Id                 int64          `json:"id"`
+	HelperMissing      *[]string `json:"helperMissing,omitempty"`
+	HelperVersion      string    `json:"helperVersion"`
+	Host               string    `json:"host"`
+	HostKeyFingerprint string    `json:"hostKeyFingerprint"`
+	HostKeyMismatch    bool      `json:"hostKeyMismatch"`
+	HostsControlPlane  bool      `json:"hostsControlPlane"`
+	Id                 int64     `json:"id"`
+
+	// KeptLoginExpiresAt When the kept login expires and is deleted (ESA_KEPT_LOGIN_TTL after it was kept). Null when hasStoredLogin is false.
+	KeptLoginExpiresAt *time.Time     `json:"keptLoginExpiresAt,omitempty"`
 	LastError          string         `json:"lastError"`
 	LastSeenAt         *time.Time     `json:"lastSeenAt,omitempty"`
 	Metrics            *ServerMetrics `json:"metrics,omitempty"`
@@ -3927,6 +3938,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /servers/{serverId}/jobs (the `GetServerJobs` operationId).
 	GetServerJobs(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteKeptLogin Delete the sudo login kept for a server
+	//
+	// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+	//
+	// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+	DeleteKeptLogin(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ApproveKeyBaselineWithBody Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	//
@@ -6472,6 +6490,23 @@ func (c *Client) AcceptHostKey(ctx context.Context, serverId ServerId, body Acce
 // Corresponds with GET /servers/{serverId}/jobs (the `GetServerJobs` operationId).
 func (c *Client) GetServerJobs(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetServerJobsRequest(c.Server, serverId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteKeptLogin Delete the sudo login kept for a server
+//
+// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+//
+// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+func (c *Client) DeleteKeptLogin(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteKeptLoginRequest(c.Server, serverId)
 	if err != nil {
 		return nil, err
 	}
@@ -11063,6 +11098,40 @@ func NewGetServerJobsRequest(server string, serverId ServerId) (*http.Request, e
 	return req, nil
 }
 
+// NewDeleteKeptLoginRequest constructs an http.Request for the DeleteKeptLogin method
+func NewDeleteKeptLoginRequest(server string, serverId ServerId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "serverId", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/servers/%s/kept-login", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewApproveKeyBaselineRequest calls the generic ApproveKeyBaseline builder with application/json body
 func NewApproveKeyBaselineRequest(server string, serverId ServerId, body ApproveKeyBaselineJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -13344,6 +13413,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /servers/{serverId}/jobs (the `GetServerJobs` operationId).
 	GetServerJobsWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*GetServerJobsResponse, error)
+
+	// DeleteKeptLoginWithResponse Delete the sudo login kept for a server
+	//
+	// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+	DeleteKeptLoginWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*DeleteKeptLoginResponse, error)
 
 	// ApproveKeyBaselineWithBodyWithResponse Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
 	//
@@ -18351,6 +18429,47 @@ func (r GetServerJobsResponse) ContentType() string {
 	return ""
 }
 
+type DeleteKeptLoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteKeptLoginResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteKeptLoginResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteKeptLoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteKeptLoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteKeptLoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ApproveKeyBaselineResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21562,6 +21681,21 @@ func (c *ClientWithResponses) GetServerJobsWithResponse(ctx context.Context, ser
 		return nil, err
 	}
 	return ParseGetServerJobsResponse(rsp)
+}
+
+// DeleteKeptLoginWithResponse Delete the sudo login kept for a server
+//
+// Admins of the owning organization. Deletes the login whether or not it has expired. Not found when no login is kept.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /servers/{serverId}/kept-login (the `DeleteKeptLogin` operationId).
+func (c *ClientWithResponses) DeleteKeptLoginWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*DeleteKeptLoginResponse, error) {
+	rsp, err := c.DeleteKeptLogin(ctx, serverId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteKeptLoginResponse(rsp)
 }
 
 // ApproveKeyBaselineWithBodyWithResponse Approve the keys currently recorded on this server as a new baseline version. Refused when the recorded keys are not current.
@@ -25326,6 +25460,35 @@ func ParseGetServerJobsResponse(rsp *http.Response) (*GetServerJobsResponse, err
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteKeptLoginResponse parses an HTTP response from a DeleteKeptLoginWithResponse call
+func ParseDeleteKeptLoginResponse(rsp *http.Response) (*DeleteKeptLoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteKeptLoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

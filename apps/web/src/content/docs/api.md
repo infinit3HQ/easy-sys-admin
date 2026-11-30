@@ -53,6 +53,7 @@ Paths marked Public do not need a session or a token. The outbound agent sends X
 | POST | `/servers/{serverId}/enrollment` | Session or token | Issue a new enroll command for a pending server |
 | POST | `/servers/{serverId}/host-key` | Session or token | Accept the new host key a server presented |
 | POST | `/servers/{serverId}/helper` | Session or token | Reinstall or update esa-helper with a sudo login (or the stored one) |
+| DELETE | `/servers/{serverId}/kept-login` | Session or token | Delete the sudo login kept for a server |
 | GET | `/servers/{serverId}/metrics` | Session or token | Chart points for CPU, memory, disk, and load |
 | POST | `/agent-servers` | Session or token | Register an outbound server. Requires a recently signed-in space admin. The credential is shown once. |
 | POST | `/servers/{serverId}/agent-credential` | Session or token | Rotate an outbound server credential and cancel pending commands. Requires a recently signed-in space admin. |

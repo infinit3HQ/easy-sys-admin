@@ -62,7 +62,7 @@ Both paths need the admin role (and the `admin` scope for an API token). An acco
 | What you do        | Paste one command on the server                                                    | Give esa a user and password or private key that can use sudo |
 | Who connects first | The server calls esa over HTTPS                                                    | esa connects to the server over SSH                           |
 | Host key           | Reported by the script, then confirmed by esa over SSH                             | Read by esa first, compared and accepted by you               |
-| Login stored       | Never                                                                              | Only with `keepLogin`, which only owners can set              |
+| Login stored       | Never                                                                              | Only with `keepLogin` (owners only), until it expires         |
 | Needs              | `ESA_PUBLIC_URL` on https (or a loopback address), `curl`, `sha256sum` or `shasum` | SSH access with a sudo-capable login                          |
 
 ### Path A: the enroll command
@@ -103,7 +103,7 @@ This path is in `apps/esa/internal/fleet/server_add.go`.
 
 The whole install has 5 minutes. Probing and adding are each limited to 20 calls per minute per account.
 
-The login is used for this install and then discarded. With `keepLogin`, which only owners can set, it is sealed with `ESA_MASTER_KEY` into `server_credentials` and used for later helper reinstalls.
+The login is used for this install and then discarded. With `keepLogin`, which only owners can set, it is sealed with `ESA_MASTER_KEY` into `server_credentials` and used for later helper reinstalls. Anyone with the database and `ESA_MASTER_KEY` can use a kept login as root on the server, so it expires after `ESA_KEPT_LOGIN_TTL` (default `24h`) and is then deleted. An admin can delete it sooner on the server's settings tab. See [security.md](security.md#kept-sudo-logins).
 
 ### After either path
 
@@ -233,7 +233,7 @@ systemd-run --unit=esa-upgrade-<run id> --collect \
 
 There is no self-update action. With one, the `esa` key could install any binary as root; without it, the key can only run the helper's fixed actions. To upgrade the helper, reinstall it.
 
-`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. A server enrolled with path A has no kept login, so you type one in. Reinstalling runs the same install script over the pinned connection. It replaces the helper binary, rewrites `authorized_keys` with the account's current key, and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
+`ReinstallHelper` (the reinstall button on the server page) needs an admin, an accepted host key, and a sudo login: either one typed in for this reinstall, or the login kept with `keepLogin`. Only an owner signed in to the web app can use the kept login, and only until it expires. A server enrolled with path A, or one whose kept login expired or was deleted, has no kept login, so you type one in. An owner can set `keepLogin` with a typed login to keep it for later reinstalls. That replaces any kept login and starts a new `ESA_KEPT_LOGIN_TTL`. Reinstalling with the kept login does not extend its expiry. Reinstalling runs the same install script over the pinned connection. It replaces the helper binary, rewrites `authorized_keys` with the account's current key, and rewrites the sudo rule. It then runs `esa-helper version` as `esa` and records the new version. Reinstalls are limited to 20 per minute per account.
 
 ## Removing the helper
 
