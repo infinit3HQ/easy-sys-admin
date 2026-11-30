@@ -5,7 +5,7 @@ description: How to report a vulnerability, and where the security model is desc
 
 Please do not open a public issue for a security problem. Open a private security advisory on the GitHub repository: the Security tab, then Report a vulnerability. Include what you found, how to reproduce it, and the commit you tested.
 
-Only the latest commit on `main` gets fixes.
+Fixes land on `nightly` first and then move to `main`. Only the latest commit on `main` is supported.
 
 The questions address in the repository security policy is the same place. There is no public bug-bounty program described in the project.
 

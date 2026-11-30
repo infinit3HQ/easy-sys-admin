@@ -14,7 +14,7 @@ Easy Sys Admin will remain available under AGPL-3.0-only. We do not use a CLA an
 
 4. Check UI changes in a browser at desktop and phone widths.
 5. Update the docs that describe what you changed. The table at the end of [AGENTS.md](AGENTS.md) says which page covers what.
-6. Commit with a sign-off, and open a pull request against `main`. CI must pass. Merges to `main` deploy.
+6. Commit with a sign-off, and open a pull request against `nightly`. CI must pass. A merge to `nightly` deploys the preview. After that, open a pull request from `nightly` to `main`. A merge to `main` deploys production. Do not open the change against `main` directly. If `main` is ahead of `nightly`, reset `nightly` to `main` before starting the next change.
 
 ## Sign-off
 
@@ -41,7 +41,7 @@ git commit --amend -s
 A branch with several unsigned commits can be signed in one pass. This rewrites those commits:
 
 ```sh
-git rebase --signoff origin/main
+git rebase --signoff origin/nightly
 ```
 
 Push the rewritten branch. Every commit on the pull request needs its own trailer, including a merge commit. `git commit -s` when you finish a merge adds it.
