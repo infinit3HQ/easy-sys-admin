@@ -93,8 +93,8 @@ function Board() {
             aria-pressed={status === key}
             aria-label={
               key === 'servers'
-                ? 'Show all servers'
-                : `Show ${label.toLowerCase()} servers`
+                ? `Show all servers, ${t.servers} servers in ${plural(t.groups, 'group')}`
+                : `Show ${label.toLowerCase()} servers, ${t[key]}`
             }
             onClick={() => setStatus(key)}
             className={cn(

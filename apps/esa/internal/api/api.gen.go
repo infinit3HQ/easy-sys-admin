@@ -1897,7 +1897,7 @@ type IncidentPatchRequest struct {
 	// Packages The package names shown on the notice. Changed evidence requires a fresh review.
 	Packages []string `json:"packages"`
 
-	// PreviousPlanId Latest plan shown on the notice before this request.
+	// PreviousPlanId Send the current linked plan ID to replace an inactive plan. A missing or stale ID returns the linked plan. An active or executing plan is always reused.
 	PreviousPlanId *int64 `json:"previousPlanId,omitempty"`
 }
 
