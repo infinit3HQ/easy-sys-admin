@@ -2914,7 +2914,7 @@ export interface components {
             maxFailures: number;
             /** @description Require two distinct current admins to approve a plan. Requires planRequired. Only a person can weaken this rule. */
             twoApprovers: boolean;
-            /** @description An interactive update or cleanup must be an approved plan. A schedule still runs. */
+            /** @description Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off. */
             planRequired: boolean;
         };
         HealthCheck: {
@@ -3158,7 +3158,7 @@ export interface components {
         };
         PlanBody: {
             /** @enum {string} */
-            kind: "measure" | "clean" | "update";
+            kind: "measure" | "clean" | "update" | "reboot";
             /** Format: int64 */
             groupId?: number | null;
             serverIds?: number[];

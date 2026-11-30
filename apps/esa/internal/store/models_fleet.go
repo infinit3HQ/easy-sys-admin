@@ -46,8 +46,8 @@ type Group struct {
 	// HealthChecks run before and after a package upgrade. A blocking
 	// failure stops that server. The list is frozen onto the run.
 	HealthChecks JSON `gorm:"type:jsonb;not null;default:'[]'"`
-	// PlanRequired makes an interactive update or cleanup wait for an
-	// approved plan. A schedule still runs.
+	// PlanRequired makes every update, cleanup, and reboot on the group
+	// wait for an approved plan, so its schedules must be off.
 	PlanRequired bool `gorm:"not null;default:false"`
 	TwoApprovers bool `gorm:"not null;default:false;check:groups_two_approvers_plan_required,NOT two_approvers OR plan_required"`
 

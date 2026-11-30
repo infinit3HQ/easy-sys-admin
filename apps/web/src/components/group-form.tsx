@@ -311,7 +311,7 @@ export function GroupForm({
               }
               disabled={disabled}
               label="Require an approved plan"
-              hint="Every update or cleanup must be an approved plan, so the cleanup and update schedules must be off. Only a person signed in here can turn this off again."
+              hint="Every update, cleanup, or reboot must be an approved plan, so the cleanup and update schedules must be off. Only a person signed in here can turn this off again."
             />
             <Toggle
               checked={g.updates.twoApprovers}

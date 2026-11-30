@@ -234,7 +234,7 @@ For each server, in parallel with the rest of its batch, the runner:
 
 ### Reboots
 
-`rebootAndWait` reads the boot time and the container list, calls `esa-helper reboot`, then checks `status` every 15 seconds until the boot time is more than 30 seconds later than before, for up to 10 minutes. After 20 more seconds it checks that every container that was running with a restart policy other than `no` is running again. A reboot run reboots one batch at a time, with the same batch size and failure limit as updates. A reboot run with the `schedule` trigger skips a server that hosts the control plane. Today the scheduler only starts `clean` and `update` runs.
+`rebootAndWait` reads the boot time and the container list, calls `esa-helper reboot`, then checks `status` every 15 seconds until the boot time is more than 30 seconds later than before, for up to 10 minutes. After 20 more seconds it checks that every container that was running with a restart policy other than `no` is running again. A reboot run reboots one batch at a time, with the same batch size and failure limit as updates. A reboot run with the `schedule` trigger skips a server that hosts the control plane. On a group that requires a plan, a reboot run must come from an approved plan, like a clean or an update. Today the scheduler only starts `clean` and `update` runs.
 
 ### Finishing and resuming
 

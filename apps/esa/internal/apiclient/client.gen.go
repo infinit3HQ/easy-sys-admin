@@ -491,6 +491,7 @@ func (e IncidentEventKind) Valid() bool {
 const (
 	PlanBodyKindClean   PlanBodyKind = "clean"
 	PlanBodyKindMeasure PlanBodyKind = "measure"
+	PlanBodyKindReboot  PlanBodyKind = "reboot"
 	PlanBodyKindUpdate  PlanBodyKind = "update"
 )
 
@@ -500,6 +501,8 @@ func (e PlanBodyKind) Valid() bool {
 	case PlanBodyKindClean:
 		return true
 	case PlanBodyKindMeasure:
+		return true
+	case PlanBodyKindReboot:
 		return true
 	case PlanBodyKindUpdate:
 		return true
@@ -2555,7 +2558,7 @@ type UpdatePolicy struct {
 	MaxFailures int              `json:"maxFailures"`
 	Mode        UpdatePolicyMode `json:"mode"`
 
-	// PlanRequired An interactive update or cleanup must be an approved plan. A schedule still runs.
+	// PlanRequired Every update, cleanup, and reboot on the group must be an approved plan, so its cleanup and update schedules must be off.
 	PlanRequired bool `json:"planRequired"`
 
 	// RebootIfRequired Reboot each server after its update when the server asks for it. Never the control plane host.
