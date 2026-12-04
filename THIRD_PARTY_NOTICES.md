@@ -425,6 +425,7 @@ The project itself is AGPL-3.0-only, copyright 2026 Niraj Dilshan and contributo
 | golang.org/x/sync/semaphore | v0.24.0 | BSD-3-Clause |
 | golang.org/x/sys/cpu | v0.49.0 | BSD-3-Clause |
 | golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| gopkg.in/yaml.v3 | v3.0.1 | MIT |
 | gorm.io/driver/postgres | v1.6.3 | MIT |
 | gorm.io/gorm | v1.31.2 | MIT |
 
