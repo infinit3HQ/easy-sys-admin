@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +27,8 @@ const (
 	defencesStaleAfter = 3 * defencesEvery
 	// maxNamedPackages is how many package names one finding lists.
 	maxNamedPackages = 8
-	// defencesTimeout is above the helper's own budget for the report.
-	defencesTimeout = 3 * time.Minute
+	// defencesTimeout is above the helper's own limit for the action.
+	defencesTimeout = 4 * time.Minute
 )
 
 // Codes the control plane adds to the helper's own.
@@ -75,20 +76,12 @@ func (d DefenceSummary) Stale(now time.Time) bool {
 	return d.CheckedAt.IsZero() || now.Sub(d.CheckedAt) > defencesStaleAfter
 }
 
-// defenceGapOf maps a finding code to the report gap that hides it.
-var defenceGapOf = map[string]string{
-	proto.DefenceLooseKey:         proto.GapDefenceKeys,
-	proto.DefenceFirewallWontLoad: proto.GapDefenceFirewall,
-	proto.DefenceFirewallDrift:    proto.GapDefenceFirewall,
-	proto.DefenceDetectorBlind:    proto.GapDefenceCrowdsec,
-	proto.DefenceBouncerMissing:   proto.GapDefenceCrowdsec,
-	proto.DefenceBouncerStale:     proto.GapDefenceCrowdsec,
-	proto.DefenceBouncerUnhooked:  proto.GapDefenceCrowdsec,
-	proto.DefenceNoJails:          proto.GapDefenceFail2ban,
-	proto.DefencePackageNoSource:  proto.GapDefencePackages,
-	proto.DefenceOldSource:        proto.GapDefencePackages,
-	proto.DefenceLogrotate:        proto.GapDefencePackages,
-	defenceSelfBan:                proto.GapDefenceBans,
+// defenceGapOf returns the report gap that hides findings of a code.
+func defenceGapOf(code string) string {
+	if code == defenceSelfBan {
+		return proto.GapDefenceBans
+	}
+	return proto.DefenceGapOf[code]
 }
 
 // loadDefences returns the stored summary. ok is false when it could not
@@ -235,7 +228,7 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 	}
 	sort.Strings(sum.Gaps)
 	for _, f := range prev.Findings {
-		if hasGap(rep.Gaps, defenceGapOf[f.Code]) {
+		if hasGap(rep.Gaps, defenceGapOf(f.Code)) {
 			sum.Findings = append(sum.Findings, f)
 		}
 	}
@@ -255,10 +248,9 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 		sum.Findings = append(sum.Findings, DefenceFinding{Subject: subject, Code: code, Severity: severity, Message: trimRunes(message, 600)})
 	}
 	var packages []string
+	// A gap keeps what was known. What the report did see is still added:
+	// a part that was read only in part can hold a real finding.
 	for _, f := range rep.Findings {
-		if hasGap(rep.Gaps, defenceGapOf[f.Code]) {
-			continue
-		}
 		switch f.Code {
 		case proto.DefenceLooseKey:
 			who := f.Subject
@@ -295,8 +287,13 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 		case proto.DefenceLogrotate:
 			add(f.Code, f.Subject, "warning", "logrotate's own dry run reports an error ("+f.Detail+"). Logs may not be rotated")
 		case proto.DefenceUnclaimed:
+			subject := boundedSubject(unclaimedSubjectPrefix + f.Subject)
+			// One kept from before a gap and seen again now is one finding.
+			if slices.ContainsFunc(sum.Unclaimed, func(u WatchFinding) bool { return u.Subject == subject }) {
+				continue
+			}
 			sum.Unclaimed = append(sum.Unclaimed, WatchFinding{
-				Subject: boundedSubject(unclaimedSubjectPrefix + f.Subject), Severity: "critical",
+				Subject: subject, Severity: "critical",
 				Message: trimRunes(f.Detail+". Whoever opens its setup page first, now or after its next restart, becomes its administrator", 600),
 			})
 		}

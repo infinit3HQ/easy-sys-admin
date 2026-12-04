@@ -220,6 +220,11 @@ func timeoutFor(action string) time.Duration {
 	case "clean", "updates", "container-update", "image-check":
 		return 15 * time.Minute
 	}
+	if action == "defences" {
+		// Above the report's own budget, so that budget is what ends a
+		// slow part and names it as a gap.
+		return 3 * time.Minute
+	}
 	return 2 * time.Minute
 }
 

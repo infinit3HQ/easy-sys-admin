@@ -73,15 +73,27 @@ func TestSummarizeDefences(t *testing.T) {
 	// The next report could not read the detectors or the setup page, and
 	// the firewall is fixed. The unread parts keep their findings.
 	next := defenceReport()
-	next.Findings = []proto.DefenceFinding{{Code: proto.DefenceDetectorBlind, Subject: "crowdsec other", Detail: "ignored under a gap"}}
+	next.Findings = []proto.DefenceFinding{{Code: proto.DefenceDetectorBlind, Subject: "crowdsec other"}}
 	next.Bans = nil
 	next.Gaps = []string{proto.GapDefenceCrowdsec, proto.GapDefenceSetup}
 	after := summarizeDefences(sum, next, own, now.Add(time.Hour))
-	if got := defenceSubjects(after); !slices.Equal(got, []string{"detector-blind crowdsec"}) {
+	// What a part with a gap did see is added to what it kept.
+	if got := defenceSubjects(after); !slices.Equal(got, []string{"detector-blind crowdsec", "detector-blind crowdsec other"}) {
 		t.Errorf("after a partial report: %v", got)
 	}
 	if len(after.Unclaimed) != 1 {
 		t.Errorf("a setup page that was not asked was cleared: %+v", after.Unclaimed)
+	}
+	// One Portainer answered and another did not: the one kept from
+	// before and seen again is listed once.
+	next.Findings = []proto.DefenceFinding{{Code: proto.DefenceUnclaimed, Subject: "portainer portainer", Detail: "Portainer on port 9443 has no administrator yet"}}
+	if again := summarizeDefences(after, next, own, now.Add(2*time.Hour)); len(again.Unclaimed) != 1 {
+		t.Errorf("unclaimed listed %d times", len(again.Unclaimed))
+	}
+	// And one that is new is reported even though the other did not answer.
+	next.Findings = append(next.Findings, proto.DefenceFinding{Code: proto.DefenceUnclaimed, Subject: "portainer second", Detail: "Portainer on port 9444 has no administrator yet"})
+	if again := summarizeDefences(after, next, own, now.Add(2*time.Hour)); len(again.Unclaimed) != 2 {
+		t.Errorf("a new unclaimed page under a gap was dropped: %+v", again.Unclaimed)
 	}
 }
 

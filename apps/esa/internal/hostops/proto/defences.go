@@ -44,6 +44,24 @@ const (
 	GapDefenceSetup    = "setup pages"
 )
 
+// DefenceGapOf maps a finding code to the gap that hides it: when that
+// part of the report was not read, or not in full, a finding with the
+// code may be missing.
+var DefenceGapOf = map[string]string{
+	DefenceLooseKey:         GapDefenceKeys,
+	DefenceFirewallWontLoad: GapDefenceFirewall,
+	DefenceFirewallDrift:    GapDefenceFirewall,
+	DefenceDetectorBlind:    GapDefenceCrowdsec,
+	DefenceBouncerMissing:   GapDefenceCrowdsec,
+	DefenceBouncerStale:     GapDefenceCrowdsec,
+	DefenceBouncerUnhooked:  GapDefenceCrowdsec,
+	DefenceNoJails:          GapDefenceFail2ban,
+	DefencePackageNoSource:  GapDefencePackages,
+	DefenceOldSource:        GapDefencePackages,
+	DefenceLogrotate:        GapDefencePackages,
+	DefenceUnclaimed:        GapDefenceSetup,
+}
+
 // DefenceFinding is one defence that looks fine and is not working. Detail
 // names a path, a source, or a count. It holds no key material, no rule
 // text, and no log lines.

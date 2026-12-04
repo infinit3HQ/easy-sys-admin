@@ -486,3 +486,44 @@ func TestWithCallerUsesTheAddressSSHDSaw(t *testing.T) {
 		t.Errorf("another action was changed: %v", got)
 	}
 }
+
+func TestAFullReportNamesThePartsItCouldNotFit(t *testing.T) {
+	h, _ := defenceFixture(t)
+	prev := setupProbe
+	setupProbe = func(_ context.Context, _ string, _ int, path string) (int, error) {
+		if path == "/api/users/admin/check" {
+			return http.StatusNotFound, nil
+		}
+		return http.StatusOK, nil
+	}
+	t.Cleanup(func() { setupProbe = prev })
+	var keys strings.Builder
+	for range defenceMaxFindings {
+		keys.WriteString("restrict " + testKeyLine(t) + "\n")
+	}
+	writeFile(t, filepath.Join(h.Root, "root/.ssh/authorized_keys"), keys.String())
+	rep, _ := h.Defences(context.Background(), "")
+	if len(rep.Findings) != defenceMaxFindings {
+		t.Fatalf("findings %d", len(rep.Findings))
+	}
+	// The broken rules file and the unclaimed setup page did not fit.
+	// Their parts are gaps, so nothing known about them is cleared.
+	for _, g := range []string{proto.GapDefenceFirewall, proto.GapDefenceSetup, proto.GapDefenceCrowdsec, proto.GapDefencePackages} {
+		if !slices.Contains(rep.Gaps, g) {
+			t.Errorf("gaps %v, want %q", rep.Gaps, g)
+		}
+	}
+}
+
+func TestADisabledSourceStanzaIsNotAnOldSource(t *testing.T) {
+	h, _ := defenceFixture(t)
+	writeFile(t, filepath.Join(h.Root, "etc/apt/sources.list.d/old.sources"),
+		"Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: jammy jammy-updates\nComponents: main\nEnabled: no\n\n"+
+			"Types: deb\nURIs: http://ppa.example/ubuntu\nSuites: focal\nComponents: main\n")
+	var got []string
+	h.oldSources(func(_, subject, _ string) { got = append(got, subject) })
+	want := []string{"source /etc/apt/sources.list.d/docker.list jammy", "source /etc/apt/sources.list.d/old.sources focal"}
+	if !slices.Equal(got, want) {
+		t.Errorf("old sources %v", got)
+	}
+}

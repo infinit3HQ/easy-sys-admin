@@ -41,12 +41,16 @@ const (
 // on, because sudo starts the helper with an empty environment.
 func (h *Host) Defences(ctx context.Context, caller string) (proto.DefenceReport, error) {
 	rep := proto.DefenceReport{Revision: proto.DefenceRevision, Findings: []proto.DefenceFinding{}, Bans: []string{}, Checked: []string{}, Gaps: []string{}}
-	add := func(code, subject, detail string) {
-		if len(rep.Findings) < defenceMaxFindings {
-			rep.Findings = append(rep.Findings, proto.DefenceFinding{Code: code, Subject: trimTo(subject, 200), Detail: trimTo(detail, 300)})
-		}
-	}
 	gap := func(name string) { rep.Gaps = addGap(rep.Gaps, name) }
+	add := func(code, subject, detail string) {
+		if len(rep.Findings) >= defenceMaxFindings {
+			// A finding that does not fit is not a clean result for its
+			// part. The gap keeps what the control plane already knows.
+			gap(proto.DefenceGapOf[code])
+			return
+		}
+		rep.Findings = append(rep.Findings, proto.DefenceFinding{Code: code, Subject: trimTo(subject, 200), Detail: trimTo(detail, 300)})
+	}
 	// The whole report has one deadline, under the control plane's own.
 	// A part that runs out of time is a gap.
 	ctx, cancel := context.WithTimeout(ctx, defenceBudget)
@@ -607,6 +611,8 @@ func logrotateErrorKind(line string) string {
 	return "its dry run reports an error"
 }
 
+var disabledStanzaRe = regexp.MustCompile(`(?im)^Enabled:[ \t]*(no|false|0)[ \t]*$`)
+
 // oldSources flags apt sources whose suite is another release of the same
 // family as the one installed.
 func (h *Host) oldSources(add addFinding) {
@@ -655,7 +661,16 @@ func (h *Host) oldSources(add addFinding) {
 			continue
 		}
 		seen := map[string]bool{}
-		for _, line := range strings.Split(string(raw), "\n") {
+		// A deb822 file is stanzas with blank lines between them, and
+		// "Enabled: no" turns one off. The one-line format has no stanzas,
+		// and a commented-out line starts with "#".
+		var lines []string
+		for _, stanza := range strings.Split(strings.ReplaceAll(string(raw), "\r", ""), "\n\n") {
+			if !disabledStanzaRe.MatchString(stanza) {
+				lines = append(lines, strings.Split(stanza, "\n")...)
+			}
+		}
+		for _, line := range lines {
 			line = strings.TrimSpace(line)
 			var suites []string
 			switch {
