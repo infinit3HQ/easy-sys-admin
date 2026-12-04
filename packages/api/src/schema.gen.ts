@@ -794,6 +794,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/servers/{serverId}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The last watch check. Risky services, containers that can reach the host, and what it could not read
+         * @description Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+         */
+        get: operations["getServerWatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/servers/{serverId}/jobs": {
         parameters: {
             query?: never;
@@ -3177,6 +3199,79 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        WatchSummary: {
+            /**
+             * Format: date-time
+             * @description When a report was last read. The zero time when none has been.
+             */
+            checkedAt: string;
+            /**
+             * Format: date-time
+             * @description When the control plane last tried. A failed try updates this and leaves checkedAt unchanged.
+             */
+            attemptedAt: string;
+            /** @description True when no report has been read for 30 minutes, six missed checks. The fields below are then old evidence. */
+            stale: boolean;
+            /** @description False when the helper is too old for the watch action. Reinstall it. Nothing below is then a clean result. */
+            ready: boolean;
+            /** @description Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, or helper. */
+            gaps: string[];
+            /**
+             * Format: date-time
+             * @description The kernel boot time from the last report.
+             */
+            bootTime: string;
+            /** @description Services that should not be open to every address. Going by the bind address only. A firewall in front of the server is not seen. */
+            findings: components["schemas"]["WatchFinding"][];
+            /** @description False when the last report could not read containers or sockets. findings is then the list from the last report that could. */
+            servicesRead: boolean;
+            /** @description Containers that can reach the host, including those that were there at the first check and sent no notice. */
+            containers: components["schemas"]["WatchContainer"][];
+            /** @description How many startup files are tracked: systemd units and their enable links, cron files, and programs in /usr/local/bin and /usr/local/sbin. */
+            startupItems: number;
+            /** @description How many authorized key grants the last report read. */
+            keys: number;
+            /** @description Issues in the compose files on the server, critical first. A critical one also opens a risky_service alert. A warning is shown here only. */
+            compose: components["schemas"]["ComposeFinding"][];
+            /** @description False when the last report could not read every compose file a running project uses. compose is then the list from the last report that could. */
+            composeRead: boolean;
+            /** @description How many compose files the last complete report read. */
+            composeFiles: number;
+        };
+        ComposeFinding: {
+            subject: string;
+            /** @description The path of the compose file on the server. */
+            file: string;
+            service: string;
+            /** @enum {string} */
+            severity: "warning" | "critical";
+            /** @description What the service is allowed to do. It names an environment variable and never holds its value. */
+            message: string;
+            /** @description False when no container on the server was started from this file. */
+            deployed: boolean;
+        };
+        WatchFinding: {
+            subject: string;
+            /**
+             * @description A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk.
+             * @enum {string}
+             */
+            severity: "warning" | "critical";
+            message: string;
+        };
+        WatchContainer: {
+            /** @description The notice subject. It includes the settings, so a changed setting is a new finding. */
+            identity: string;
+            name: string;
+            image: string;
+            state: string;
+            /** @description project/service when docker compose manages it. */
+            compose?: string;
+            /** @description How it can reach the host: privileged, host PID namespace, host network, a capability, or a bind mount of a sensitive host path. */
+            risks: string[];
+            /** @enum {string} */
+            severity: "warning" | "critical";
+        };
         SecurityReport: {
             /** @description 1 when the helper collected the fields below. 0 means reinstall the helper. */
             revision: number;
@@ -3788,7 +3883,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "disk" | "inode" | "memory" | "unreachable" | "failed_unit" | "container" | "reboot_required" | "cert_expiry" | "run_failed" | "host_key" | "exposure" | "new_port" | "new_key" | "security_update";
+            kind: "disk" | "inode" | "memory" | "unreachable" | "failed_unit" | "container" | "reboot_required" | "cert_expiry" | "run_failed" | "host_key" | "exposure" | "new_port" | "new_key" | "security_update" | "risky_service" | "risky_container" | "unknown_login" | "startup_item";
             enabled: boolean;
             /**
              * Format: double
@@ -5314,6 +5409,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityReport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getServerWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: components["parameters"]["ServerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored summary. With ready false, or a named gap, a missing finding is not a clean result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchSummary"];
                 };
             };
             default: components["responses"]["Error"];

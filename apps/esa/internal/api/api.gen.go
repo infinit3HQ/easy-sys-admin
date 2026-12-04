@@ -99,8 +99,12 @@ const (
 	AlertRuleKindNewKey         AlertRuleKind = "new_key"
 	AlertRuleKindNewPort        AlertRuleKind = "new_port"
 	AlertRuleKindRebootRequired AlertRuleKind = "reboot_required"
+	AlertRuleKindRiskyContainer AlertRuleKind = "risky_container"
+	AlertRuleKindRiskyService   AlertRuleKind = "risky_service"
 	AlertRuleKindRunFailed      AlertRuleKind = "run_failed"
 	AlertRuleKindSecurityUpdate AlertRuleKind = "security_update"
+	AlertRuleKindStartupItem    AlertRuleKind = "startup_item"
+	AlertRuleKindUnknownLogin   AlertRuleKind = "unknown_login"
 	AlertRuleKindUnreachable    AlertRuleKind = "unreachable"
 )
 
@@ -129,9 +133,17 @@ func (e AlertRuleKind) Valid() bool {
 		return true
 	case AlertRuleKindRebootRequired:
 		return true
+	case AlertRuleKindRiskyContainer:
+		return true
+	case AlertRuleKindRiskyService:
+		return true
 	case AlertRuleKindRunFailed:
 		return true
 	case AlertRuleKindSecurityUpdate:
+		return true
+	case AlertRuleKindStartupItem:
+		return true
+	case AlertRuleKindUnknownLogin:
 		return true
 	case AlertRuleKindUnreachable:
 		return true
@@ -1377,6 +1389,9 @@ type CleanPolicy struct {
 	// Vscode Remove old VS Code server copies.
 	Vscode bool `json:"vscode"`
 }
+
+// ComposeFinding defines model for ComposeFinding.
+type ComposeFinding = fleet.ComposeFinding
 
 // Container defines model for Container.
 type Container = proto.Container
@@ -2922,6 +2937,15 @@ type VulnExceptionInput struct {
 	Until    time.Time `json:"until"`
 }
 
+// WatchContainer defines model for WatchContainer.
+type WatchContainer = fleet.WatchContainer
+
+// WatchFinding defines model for WatchFinding.
+type WatchFinding = fleet.WatchFinding
+
+// WatchSummary defines model for WatchSummary.
+type WatchSummary = fleet.WatchSummary
+
 // AgentToken defines model for AgentToken.
 type AgentToken = string
 
@@ -3696,6 +3720,9 @@ type ServerInterface interface {
 	// DeleteVulnException Remove a scan exception. This does not change the server or the scan.
 	// (DELETE /servers/{serverId}/vuln-exceptions/{exceptionId})
 	DeleteVulnException(w http.ResponseWriter, r *http.Request, serverId ServerId, exceptionId int64)
+	// GetServerWatch The last watch check. Risky services, containers that can reach the host, and what it could not read
+	// (GET /servers/{serverId}/watch)
+	GetServerWatch(w http.ResponseWriter, r *http.Request, serverId ServerId)
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(w http.ResponseWriter, r *http.Request)
@@ -7021,6 +7048,32 @@ func (siw *ServerInterfaceWrapper) DeleteVulnException(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetServerWatch operation middleware
+func (siw *ServerInterfaceWrapper) GetServerWatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "serverId" -------------
+	var serverId ServerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serverId", r.PathValue("serverId"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serverId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServerWatch(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSSHKey operation middleware
 func (siw *ServerInterfaceWrapper) GetSSHKey(w http.ResponseWriter, r *http.Request) {
 
@@ -7408,6 +7461,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/logs", wrapper.GetServerLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/access", wrapper.GetServerAccess)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/security", wrapper.GetServerSecurity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/watch", wrapper.GetServerWatch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/jobs", wrapper.GetServerJobs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/servers/{serverId}/recovery", wrapper.GetServerRecovery)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/servers/{serverId}/recovery", wrapper.SubmitServerRecovery)
@@ -12641,6 +12695,45 @@ func (response DeleteVulnExceptiondefaultJSONResponse) VisitDeleteVulnExceptionR
 	return err
 }
 
+type GetServerWatchRequestObject struct {
+	ServerId ServerId `json:"serverId"`
+}
+
+type GetServerWatchResponseObject interface {
+	VisitGetServerWatchResponse(w http.ResponseWriter) error
+}
+
+type GetServerWatch200JSONResponse WatchSummary
+
+func (response GetServerWatch200JSONResponse) VisitGetServerWatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerWatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetServerWatchdefaultJSONResponse) VisitGetServerWatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSSHKeyRequestObject struct {
 }
 
@@ -13505,6 +13598,9 @@ type StrictServerInterface interface {
 	// DeleteVulnException Remove a scan exception. This does not change the server or the scan.
 	// (DELETE /servers/{serverId}/vuln-exceptions/{exceptionId})
 	DeleteVulnException(ctx context.Context, request DeleteVulnExceptionRequestObject) (DeleteVulnExceptionResponseObject, error)
+	// GetServerWatch The last watch check. Risky services, containers that can reach the host, and what it could not read
+	// (GET /servers/{serverId}/watch)
+	GetServerWatch(ctx context.Context, request GetServerWatchRequestObject) (GetServerWatchResponseObject, error)
 	// GetSSHKey The public key the control plane logs in to servers with
 	// (GET /settings/ssh-key)
 	GetSSHKey(ctx context.Context, request GetSSHKeyRequestObject) (GetSSHKeyResponseObject, error)
@@ -17397,6 +17493,32 @@ func (sh *strictHandler) DeleteVulnException(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteVulnExceptionResponseObject); ok {
 		if err := validResponse.VisitDeleteVulnExceptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetServerWatch operation middleware
+func (sh *strictHandler) GetServerWatch(w http.ResponseWriter, r *http.Request, serverId ServerId) {
+	var request GetServerWatchRequestObject
+
+	request.ServerId = serverId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetServerWatch(ctx, request.(GetServerWatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServerWatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServerWatchResponseObject); ok {
+		if err := validResponse.VisitGetServerWatchResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

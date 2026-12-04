@@ -320,7 +320,8 @@ func (s *Service) notifyResolved(ctx context.Context, accountID, serverID int64,
 }
 
 func (s *Service) silenced(ctx context.Context, accountID, serverID int64, kind string) bool {
-	if kind == string(AlertHostKey) || kind == string(AlertNewKey) || kind == "vuln" || kind == "access" {
+	if kind == string(AlertHostKey) || kind == string(AlertNewKey) || kind == "vuln" || kind == "access" ||
+		kind == string(AlertUnknownLogin) || kind == string(AlertRiskyContainer) {
 		return false
 	}
 	now := s.now()

@@ -11,6 +11,14 @@ export function noticeKind(kind: string) {
       return 'New SSH key'
     case 'new_port':
       return 'New socket'
+    case 'risky_service':
+      return 'Risky service open'
+    case 'risky_container':
+      return 'Container can reach the host'
+    case 'unknown_login':
+      return 'SSH login to check'
+    case 'startup_item':
+      return 'Startup file changed'
     default:
       return kind
   }

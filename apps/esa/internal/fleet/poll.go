@@ -49,6 +49,7 @@ func (s *Service) PollAll(ctx context.Context) {
 		return
 	}
 	s.exposureBudget.Store(exposurePerCycle)
+	s.watchBudget.Store(watchPerCycle)
 	sem := make(chan struct{}, s.pollConcurrency)
 	var wg sync.WaitGroup
 	skipped, deferred := 0, 0
@@ -204,6 +205,13 @@ func (s *Service) pollServer(ctx context.Context, serverID int64, budgeted bool)
 		upd = &proto.PendingUpdates{}
 		_ = state.Updates.Decode(upd)
 	}
+	// A boot time that moved means the server restarted since the last
+	// poll. The watch check and the exposure report then run at once: a
+	// service that trusts its first caller after a restart is taken in
+	// seconds.
+	var before proto.Status
+	_ = state.Snapshot.Decode(&before)
+	booted := !before.BootTime.IsZero() && snap.BootTime.After(before.BootTime.Add(bootSlack))
 	status, reasons := evaluate(&snap, upd)
 	state.Status, state.Reasons = string(status), store.MustJSON(reasons)
 	state.Snapshot = store.MustJSON(snap)
@@ -223,7 +231,11 @@ func (s *Service) pollServer(ctx context.Context, serverID int64, budgeted bool)
 	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Omit(clause.Associations).Create(&sample).Error; err != nil {
 		s.log.Warn("store metric sample", "server_id", serverID, "err", err)
 	}
-	s.maybeExposure(ctx, srv, &state, budgeted)
+	exposureBudgeted := budgeted
+	if s.maybeWatch(ctx, srv, &state, booted, budgeted) {
+		state.ExposureAt, exposureBudgeted = nil, false
+	}
+	s.maybeExposure(ctx, srv, &state, exposureBudgeted)
 	if state.UpdatesAt == nil || now.Sub(*state.UpdatesAt) > updatesEvery {
 		if s.RefreshUpdates(ctx, serverID, false) == nil {
 			var fresh store.ServerState

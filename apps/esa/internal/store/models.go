@@ -41,6 +41,7 @@ func Models() []any {
 		&KeyLabel{},
 		&KeyBaseline{},
 		&AccessBaseline{},
+		&ServerWatch{},
 		&MaintenanceWindow{},
 		&NotifyChannel{},
 		&NotifyDelivery{},

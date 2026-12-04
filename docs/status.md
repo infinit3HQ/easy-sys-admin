@@ -74,6 +74,19 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 - A security update that is still pending after 7 days alerts, and that condition is also a review item.
 - Notices can be assigned to one current member of the owning space. Assignment grants no access and does not change the notice state. Only an owning-space admin with the admin scope can assign or clear it. Removing a member clears their assignments in the same transaction and records notice history. Shared viewers do not see assignee names. Critical exposure, host-key, SSH-key, known-exploited, and approved-access notices cannot be snoozed or accepted as a risk.
 
+### Watch check
+
+- The helper's `watch` action reads containers, sockets, accepted SSH logins, key fingerprints, and startup files. Tested against a fixture directory, a fake Docker socket, and canned `ss` and `journalctl` output (`hostops/watch_test.go`): it reports what lets a container reach the host, returns no environment value, does not list a failed login that quotes an accepted one, and names what it could not read. Not yet run on a real server.
+- The control plane runs it every 5 minutes and at once after a reboot, and applies the `risky_service`, `risky_container`, `unknown_login`, and `startup_item` rules. `TestWatchReplaysTheIntrusion` replays the December 2026 intrusion step by step: the exposed agent is reported before the attack, then the rogue container, the root login with the new key, and the new unit each open one notice, repeats send nothing, and a complete check after the cleanup resolves what is gone.
+- A partial read, an old helper, and a stale summary open nothing by guesswork and resolve nothing (`TestWatchDoesNotGuessFromPartialReads`). A login made while the key files could not be read is judged on the next complete read.
+- A reviewed login notice stays reviewed for the same address and opens again for a new one. It cannot be snoozed (`TestWatchJudgesLogins`).
+- esa does not reboot a server with a critical risky service open. Accepting the notice as a risk lets the reboot through, and a warning does not block (`TestAcceptedRiskLetsARebootThrough`). The check inside a real reboot run is not covered by a test.
+- One login's broken key file hides only that login, and its logins are judged once the file can be read (`TestABrokenKeyFileDoesNotHideOtherLogins`). Swarm's own ports are not reported as the Docker API (`TestSwarmPortsAreNotTheDockerAPI`). A container run again under a new made-up name is not a new finding (`TestContainerIdentityIgnoresAMadeUpName`). A boot time that moves by two seconds is not a reboot (`TestAClockStepIsNotAReboot`).
+- The helper reads compose files and names what is risky in them without returning a value (`TestParseComposeNamesIssuesAndNoValues`). It finds the files of running projects from container labels and idle files in the scanned directories, ignores a file that is not a compose file, and reports a gap when a running project's file does not parse (`TestComposeIssuesFindsRunningAndIdleFiles`). Only a critical issue opens an alert, a gap keeps the last findings, and a compose finding does not block a reboot (`TestComposeFindingsAlertOnlyOnWhatHandsOverTheHost`, `TestAComposeFindingDoesNotBlockAReboot`). Not yet run against real compose files on a server.
+- A compose file that a user who cannot act as root could swap, or one reached through a link to a directory anyone can write, is not read. A login list that was cut is read on from where it stopped (`TestACutLoginListIsReadOnFromWhereItStopped`). An accepted warning for an agent with a secret does not let a reboot through after the secret is removed (`TestAnAcceptedWarningDoesNotCoverALostSecret`).
+- Startup files changed while an esa update run works on the server open a notice without a notification (`TestStartupChangesDuringAnUpdateRunAreQuiet`).
+- The server's security tab shows the last check. The scheduled call through SSH, the outbound agent path, and the 256-per-cycle cap are not covered by a test.
+
 ### Key and access baselines
 
 - An admin can approve the keys currently recorded on a server, with a reason. Each approval is kept as a version, and approval is refused when the recorded keys are stale or some key files could not be read. Later checks report additions, removals, and restriction changes, and do not claim access was removed. A later complete check that matches the approval resolves that notice. A partial key read does not.
@@ -136,6 +149,9 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 ## Known gaps
 
 - Following logs live.
+- The watch check polls. A container that starts and is removed within 5 minutes is not seen, and neither are outbound connections or which files a session reads.
+- The compose check reads one file at a time. It does not follow `extends` or `include`, does not read env files, reads only files owned by users who can act as root, and finds idle files only in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories, one level deep.
+- The watch check goes by bind addresses. It cannot see a cloud firewall, so a port closed upstream is still reported until its notice is accepted as a risk.
 - A configurable poll interval (fixed at 1 minute).
 - CLI commands for organizations, teams, and sharing. They are in the web app and the API only.
 - Passkeys (WebAuthn). Two-factor sign-in uses authenticator app codes only. An administrator cannot reset another user's two-factor sign-in; the operator deletes the row in the database.

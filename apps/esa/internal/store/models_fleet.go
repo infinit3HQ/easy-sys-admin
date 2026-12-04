@@ -217,6 +217,21 @@ type AccessBaseline struct {
 	Server Server `gorm:"constraint:OnDelete:CASCADE"`
 }
 
+// ServerWatch is the last watch check of a server: the frequent read of
+// containers, sockets, SSH logins, key fingerprints, and startup files.
+// Summary is what the API shows. Known is what has already been reported,
+// so one finding sends one notice. Neither holds key material or file
+// contents.
+type ServerWatch struct {
+	ServerID    int64 `gorm:"primaryKey;autoIncrement:false"`
+	AccountID   int64 `gorm:"not null;index"`
+	Summary     JSON  `gorm:"type:jsonb"`
+	Known       JSON  `gorm:"type:jsonb"`
+	AttemptedAt *time.Time
+
+	Server Server `gorm:"constraint:OnDelete:CASCADE"`
+}
+
 // MaintenanceWindow suppresses ordinary notifications. Collection still runs.
 // host_key, new_key, known-exploited, and approved-access changes are not suppressed.
 type MaintenanceWindow struct {

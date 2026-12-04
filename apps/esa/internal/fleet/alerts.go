@@ -30,6 +30,11 @@ const (
 	AlertNewPort        AlertKind = "new_port"
 	AlertNewKey         AlertKind = "new_key"
 	AlertSecurityUpdate AlertKind = "security_update"
+	// The four below come from the watch check (watch.go).
+	AlertRiskyService   AlertKind = "risky_service"
+	AlertRiskyContainer AlertKind = "risky_container"
+	AlertUnknownLogin   AlertKind = "unknown_login"
+	AlertStartupItem    AlertKind = "startup_item"
 )
 
 // defaultRules are created for every account on first use.
@@ -48,6 +53,10 @@ var defaultRules = []store.AlertRule{
 	{Kind: string(AlertNewPort)},
 	{Kind: string(AlertNewKey)},
 	{Kind: string(AlertSecurityUpdate), Threshold: 7},
+	{Kind: string(AlertRiskyService)},
+	{Kind: string(AlertRiskyContainer)},
+	{Kind: string(AlertUnknownLogin)},
+	{Kind: string(AlertStartupItem)},
 }
 
 func (s *Service) rules(ctx context.Context, accountID int64) (map[AlertKind]store.AlertRule, error) {
@@ -112,9 +121,17 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 	blind := blindKinds(state)
 	var exposure Exposure
 	_ = state.Exposure.Decode(&exposure)
+	// A risky service resolves only when a current, complete watch check no
+	// longer sees it. Without one, its alerts are left as they are.
+	servicesObserved := false
+	if watch, ok := s.watchSummary(ctx, srv.ID); ok && !blind[AlertRiskyService] {
+		conds = append(conds, watchConditions(srv.Name, watch, rules[AlertRiskyService])...)
+		servicesObserved = watch.servicesObserved(s.now())
+	}
 	s.reconcile(ctx, srv.AccountID, &srv.ID, rules, conds, func(k AlertKind, subject string, present bool) bool {
 		return k != AlertCertExpiry && k != AlertRunFailed && !blind[k] && (k != AlertSecurityUpdate || securityObserved) &&
-			(k != AlertExposure || present || exposureObserved(exposure, subject))
+			(k != AlertExposure || present || exposureObserved(exposure, subject)) &&
+			(k != AlertRiskyService || present || servicesObserved)
 	})
 }
 
@@ -125,7 +142,7 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 func blindKinds(st *store.ServerState) map[AlertKind]bool {
 	blind := map[AlertKind]bool{}
 	if st.HostKeyMismatch || st.Status == string(StatusUnreachable) || len(st.Snapshot) == 0 {
-		blind[AlertSecurityUpdate], blind[AlertExposure] = true, true
+		blind[AlertSecurityUpdate], blind[AlertExposure], blind[AlertRiskyService] = true, true, true
 		return blind
 	}
 	var ex Exposure
@@ -307,7 +324,7 @@ func (s *Service) noteSecurityIncident(ctx context.Context, accountID int64, al 
 		return
 	}
 	switch AlertKind(al.Kind) {
-	case AlertHostKey, AlertSecurityUpdate, AlertExposure:
+	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService:
 		s.openIncident(ctx, accountID, *al.ServerID, al.Kind, al.Subject, al.Message, true)
 	}
 }
@@ -319,7 +336,7 @@ func (s *Service) resolveSecurityIncident(ctx context.Context, accountID int64, 
 		return
 	}
 	switch AlertKind(al.Kind) {
-	case AlertHostKey, AlertSecurityUpdate, AlertExposure:
+	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService:
 		s.resolveIncident(ctx, accountID, *al.ServerID, al.Kind, al.Subject)
 	}
 }

@@ -1,0 +1,155 @@
+import { useQuery } from '@tanstack/react-query'
+import { q } from '#/lib/queries'
+import { ErrorBanner, Notice, Panel, cn } from '#/components/kit'
+import { Ago } from '#/components/time'
+
+const gapText: Record<string, string> = {
+  containers: 'containers',
+  'listening sockets': 'listening sockets',
+  'ssh logins': 'SSH logins',
+  'authorized keys': 'key files',
+  'startup items': 'startup files',
+  'compose files': 'compose files',
+}
+
+/** The watch check: what would let someone take the server, read every 5 minutes. */
+export function WatchPanel({ serverId }: { serverId: number }) {
+  const result = useQuery(q.watch(serverId))
+  const w = result.data
+  const never = !w || new Date(w.attemptedAt).getFullYear() < 2000
+  const gaps = (w?.gaps ?? []).filter((g) => g !== 'helper')
+  return (
+    <Panel title="Watch" className="xl:col-span-2">
+      <p className="text-sm text-muted-foreground">
+        Every 5 minutes, and right after a reboot, esa checks for services open
+        to every address, containers that can reach the host, SSH logins with an
+        unknown or new key, and new startup files. It goes by bind addresses. It
+        cannot see a cloud firewall in front of the server.
+      </p>
+      <ErrorBanner error={result.error} />
+      {result.isLoading ? (
+        <p className="mt-3 text-sm">Loading the last check.</p>
+      ) : never ? (
+        <p className="mt-3 text-sm">
+          No check yet. Nothing here is a clean result.
+        </p>
+      ) : !w.ready ? (
+        <Notice tone="warn" className="mt-3">
+          This helper is too old for the watch check. Reinstall it from the
+          settings tab. Until then nothing below is known.
+        </Notice>
+      ) : (
+        <>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {w.stale ? 'Stale. Last read ' : 'Last read '}
+            <Ago iso={w.checkedAt} /> · booted <Ago iso={w.bootTime} /> ·{' '}
+            {w.keys} key {w.keys === 1 ? 'grant' : 'grants'} · {w.startupItems}{' '}
+            startup files tracked
+          </p>
+          {gaps.length > 0 && (
+            <p className="mt-1 text-xs text-warn">
+              Not read this time: {gaps.map((g) => gapText[g] ?? g).join(', ')}.
+              A missing finding is not a clean result.
+            </p>
+          )}
+          <h3 className="mt-4 text-sm font-medium">Risky services</h3>
+          {w.findings.length === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {w.servicesRead && !w.stale
+                ? 'None seen in the last check.'
+                : 'Unknown. The last check could not read containers or sockets.'}
+            </p>
+          ) : (
+            <ul className="mt-1 divide-y divide-line">
+              {w.findings.map((f) => (
+                <li key={f.subject} className="flex gap-3 py-2 text-sm">
+                  <span
+                    className={cn(
+                      'w-16 shrink-0 text-xs uppercase',
+                      f.severity === 'critical' ? 'text-fail' : 'text-warn',
+                    )}
+                  >
+                    {f.severity}
+                  </span>
+                  <span className="min-w-0 break-words">
+                    {f.message}.
+                    {f.severity === 'critical' &&
+                      ' esa will not reboot this server while this is open.'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3 className="mt-4 text-sm font-medium">
+            Containers that can reach the host
+          </h3>
+          {w.containers.length === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {gaps.includes('containers')
+                ? 'Unknown. Docker did not answer.'
+                : 'None seen in the last check.'}
+            </p>
+          ) : (
+            <ul className="mt-1 divide-y divide-line">
+              {w.containers.map((c) => (
+                <li key={c.identity} className="py-2 text-sm">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="min-w-0 break-all font-mono text-xs">
+                      {c.name}
+                    </span>
+                    <span className="break-all text-xs text-muted-foreground">
+                      {c.image} · {c.state}
+                      {c.compose ? ` · compose ${c.compose}` : ' · not compose'}
+                    </span>
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-1 break-words font-mono text-[11px]',
+                      c.severity === 'critical' ? 'text-fail' : 'text-warn',
+                    )}
+                  >
+                    {c.risks.join(', ')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">
+            The containers that were here at the first check sent no notice. A
+            new one, or one whose settings change, does.
+          </p>
+          <h3 className="mt-4 text-sm font-medium">Compose files</h3>
+          {w.compose.length === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {w.composeRead
+                ? `Nothing risky in the ${w.composeFiles} compose ${w.composeFiles === 1 ? 'file' : 'files'} read.`
+                : 'Unknown. A compose file could not be read.'}
+            </p>
+          ) : (
+            <ul className="mt-1 divide-y divide-line">
+              {w.compose.map((f) => (
+                <li key={f.subject} className="flex gap-3 py-2 text-sm">
+                  <span
+                    className={cn(
+                      'w-16 shrink-0 text-xs uppercase',
+                      f.severity === 'critical' ? 'text-fail' : 'text-warn',
+                    )}
+                  >
+                    {f.severity}
+                  </span>
+                  <span className="min-w-0 break-words">{f.message}.</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">
+            esa reads the compose files of running projects and the ones it
+            finds in /opt, /srv, /root, /docker, /data and home directories. A
+            critical issue opens an alert. A warning is shown here only. No
+            value from a file leaves the server.
+          </p>
+        </>
+      )}
+    </Panel>
+  )
+}

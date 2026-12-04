@@ -182,6 +182,12 @@ const ruleText: Record<AlertRule['kind'], { title: string; unit?: string }> = {
   new_port: { title: 'A new socket on all interfaces' },
   new_key: { title: 'A new SSH key' },
   security_update: { title: 'Security updates waiting', unit: 'days' },
+  risky_service: {
+    title: 'A management or database service open to every address',
+  },
+  risky_container: { title: 'A new container that can reach the host' },
+  unknown_login: { title: 'An SSH login with an unknown or new key' },
+  startup_item: { title: 'A new or changed startup file' },
 }
 
 function Rules() {

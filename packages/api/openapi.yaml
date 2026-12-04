@@ -873,6 +873,22 @@ paths:
               schema: { $ref: '#/components/schemas/SecurityReport' }
         default: { $ref: '#/components/responses/Error' }
 
+  /servers/{serverId}/watch:
+    parameters:
+      - $ref: '#/components/parameters/ServerId'
+    get:
+      operationId: getServerWatch
+      summary: The last watch check. Risky services, containers that can reach the host, and what it could not read
+      description: Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+      tags: [fleet]
+      responses:
+        '200':
+          description: The stored summary. With ready false, or a named gap, a missing finding is not a clean result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchSummary' }
+        default: { $ref: '#/components/responses/Error' }
+
   /servers/{serverId}/jobs:
     parameters:
       - $ref: '#/components/parameters/ServerId'
@@ -3740,6 +3756,79 @@ components:
         from: { type: string }
         at: { type: string, format: date-time }
 
+    WatchSummary:
+      x-go-type: fleet.WatchSummary
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      required: [checkedAt, attemptedAt, stale, ready, gaps, bootTime, findings, servicesRead, containers, startupItems, keys, compose, composeRead, composeFiles]
+      properties:
+        checkedAt: { type: string, format: date-time, description: When a report was last read. The zero time when none has been. }
+        attemptedAt: { type: string, format: date-time, description: When the control plane last tried. A failed try updates this and leaves checkedAt unchanged. }
+        stale: { type: boolean, description: 'True when no report has been read for 30 minutes, six missed checks. The fields below are then old evidence.' }
+        ready: { type: boolean, description: False when the helper is too old for the watch action. Reinstall it. Nothing below is then a clean result. }
+        gaps:
+          type: array
+          items: { type: string }
+          description: 'Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, or helper.'
+        bootTime: { type: string, format: date-time, description: The kernel boot time from the last report. }
+        findings:
+          type: array
+          items: { $ref: '#/components/schemas/WatchFinding' }
+          description: Services that should not be open to every address. Going by the bind address only. A firewall in front of the server is not seen.
+        servicesRead: { type: boolean, description: False when the last report could not read containers or sockets. findings is then the list from the last report that could. }
+        containers:
+          type: array
+          items: { $ref: '#/components/schemas/WatchContainer' }
+          description: Containers that can reach the host, including those that were there at the first check and sent no notice.
+        startupItems: { type: integer, description: 'How many startup files are tracked: systemd units and their enable links, cron files, and programs in /usr/local/bin and /usr/local/sbin.' }
+        keys: { type: integer, description: How many authorized key grants the last report read. }
+        compose:
+          type: array
+          items: { $ref: '#/components/schemas/ComposeFinding' }
+          description: 'Issues in the compose files on the server, critical first. A critical one also opens a risky_service alert. A warning is shown here only.'
+        composeRead: { type: boolean, description: False when the last report could not read every compose file a running project uses. compose is then the list from the last report that could. }
+        composeFiles: { type: integer, description: How many compose files the last complete report read. }
+
+    ComposeFinding:
+      x-go-type: fleet.ComposeFinding
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      required: [subject, file, service, severity, message, deployed]
+      properties:
+        subject: { type: string }
+        file: { type: string, description: The path of the compose file on the server. }
+        service: { type: string }
+        severity: { type: string, enum: [warning, critical] }
+        message: { type: string, description: 'What the service is allowed to do. It names an environment variable and never holds its value.' }
+        deployed: { type: boolean, description: False when no container on the server was started from this file. }
+
+    WatchFinding:
+      x-go-type: fleet.WatchFinding
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      required: [subject, severity, message]
+      properties:
+        subject: { type: string }
+        severity: { type: string, enum: [warning, critical], description: A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk. }
+        message: { type: string }
+
+    WatchContainer:
+      x-go-type: fleet.WatchContainer
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      required: [identity, name, image, state, risks, severity]
+      properties:
+        identity: { type: string, description: 'The notice subject. It includes the settings, so a changed setting is a new finding.' }
+        name: { type: string }
+        image: { type: string }
+        state: { type: string }
+        compose: { type: string, description: 'project/service when docker compose manages it.' }
+        risks:
+          type: array
+          items: { type: string }
+          description: 'How it can reach the host: privileged, host PID namespace, host network, a capability, or a bind mount of a sensitive host path.'
+        severity: { type: string, enum: [warning, critical] }
+
     SecurityReport:
       x-go-type: proto.SecurityReport
       x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/hostops/proto }
@@ -4419,7 +4508,7 @@ components:
       required: [id, kind, enabled, threshold, forMinutes]
       properties:
         id: { type: integer, format: int64 }
-        kind: { type: string, enum: [disk, inode, memory, unreachable, failed_unit, container, reboot_required, cert_expiry, run_failed, host_key, exposure, new_port, new_key, security_update] }
+        kind: { type: string, enum: [disk, inode, memory, unreachable, failed_unit, container, reboot_required, cert_expiry, run_failed, host_key, exposure, new_port, new_key, security_update, risky_service, risky_container, unknown_login, startup_item] }
         enabled: { type: boolean }
         threshold: { type: number, format: double, description: 'Percent for disk, inode, and memory; days for cert_expiry; unused otherwise.' }
         forMinutes: { type: integer, description: How long the condition must hold before the alert fires. }

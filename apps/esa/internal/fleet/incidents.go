@@ -199,7 +199,7 @@ func (s *Service) resolveIncident(ctx context.Context, accountID, serverID int64
 // back on the review list.
 func (s *Service) returnExpired(ctx context.Context) {
 	var rows []store.SecurityIncident
-	if err := s.db.WithContext(ctx).Where("state IN ? AND ((snooze_until IS NOT NULL AND snooze_until <= ?) OR kind IN ? OR (kind = ? AND subject IN ?))", []string{"snoozed", "accepted"}, s.now(), []string{string(AlertHostKey), string(AlertNewKey), "vuln", "access"}, string(AlertExposure), []string{"empty-password", "extra-root"}).Find(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("state IN ? AND ((snooze_until IS NOT NULL AND snooze_until <= ?) OR kind IN ? OR (kind = ? AND subject IN ?))", []string{"snoozed", "accepted"}, s.now(), []string{string(AlertHostKey), string(AlertNewKey), "vuln", "access", string(AlertUnknownLogin)}, string(AlertExposure), []string{"empty-password", "extra-root"}).Find(&rows).Error; err != nil {
 		return
 	}
 	for _, r := range rows {
@@ -230,6 +230,14 @@ func incidentNextStep(kind string) string {
 		return "Read the package list, then start an update only after a person approves the plan."
 	case "vuln":
 		return "Read the vulnerability scan. An exception is not a fix, and a known-exploited match stays listed."
+	case string(AlertRiskyService):
+		return "Bind it to a private address, set its shared secret, or close the port. esa cannot see a cloud firewall in front of it. While this is open, esa will not reboot the server."
+	case string(AlertRiskyContainer):
+		return "Check who started the container. One that is privileged or mounts the host can change any file on the server, including root's SSH keys."
+	case string(AlertUnknownLogin):
+		return "Check who logged in. If nobody you know did, treat the server as compromised: remove the key, then look for new containers, units, and keys."
+	case string(AlertStartupItem):
+		return "Read the file. A unit, cron entry, or program nobody installed is how an intruder stays after a reboot."
 	case "access":
 		return "Compare the accounts, sudo rules, and SSH settings with the approval. This does not mean a login was removed."
 	default:
