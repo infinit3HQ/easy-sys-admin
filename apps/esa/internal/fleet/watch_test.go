@@ -738,3 +738,64 @@ func TestACutLoginListIsReadOnFromWhereItStopped(t *testing.T) {
 		t.Fatalf("the login after the cut was never judged: %v", got)
 	}
 }
+
+func TestAPendingCriticalFindingBlocksAReboot(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	a := signIn(t, s, "pending")
+	srv, state := watchServer(t, s, a, "one")
+	// The owner asked for a 30 minute delay before this rule notifies.
+	if _, err := s.rules(ctx, srv.AccountID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&store.AlertRule{}).Where("account_id = ? AND kind = ?", srv.AccountID, string(AlertRiskyService)).Update("for_minutes", 30).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.applyWatch(ctx, srv, state, cleanReport(), false)
+	s.evaluateAlerts(ctx, srv, state)
+	var al store.Alert
+	if err := s.db.Where("server_id = ? AND kind = ?", srv.ID, string(AlertRiskyService)).Take(&al).Error; err != nil {
+		t.Fatal(err)
+	}
+	if al.FiredAt != nil {
+		t.Fatal("the alert fired at once, so this test does not cover the delay")
+	}
+	if why := s.rebootBlockers(ctx, srv); len(why) != 1 {
+		t.Fatalf("blockers %v: a finding inside its notification delay let a reboot through", why)
+	}
+}
+
+func TestAKeyAddedUsedAndRemovedIsStillARecentKey(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	now := time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	a := signIn(t, s, "addremove")
+	srv, state := watchServer(t, s, a, "code")
+	first := cleanReport()
+	first.ReadAt = now
+	s.applyWatch(ctx, srv, state, first, false)
+
+	// The watch sees the new key, and the exposure report records it.
+	now = now.Add(5 * time.Minute)
+	added := cleanReport()
+	added.ReadAt = now
+	added.Keys = append(added.Keys, proto.WatchKey{User: "root", Fingerprint: intruderKey})
+	s.applyWatch(ctx, srv, state, added, false)
+	row := store.KeyOccurrence{AccountID: srv.AccountID, ServerID: srv.ID, User: "root", Fingerprint: intruderKey, KeyType: "ssh-ed25519", ObservedAt: now}
+	if err := s.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Before the next check the key is used and removed again.
+	now = now.Add(5 * time.Minute)
+	gone := cleanReport()
+	gone.ReadAt = now
+	gone.Logins = []proto.SSHLogin{{At: now.Add(-2 * time.Minute), User: "root", From: "113.177.121.34", Method: "publickey", Fingerprint: intruderKey}}
+	s.applyWatch(ctx, srv, state, gone, false)
+	if got := openNotices(t, s, srv.ID, AlertUnknownLogin); !strings.Contains(got["login root "+intruderKey], "added in the last 72 hours") {
+		t.Fatalf("the login with a key that was added and removed again sent no notice: %v", got)
+	}
+}

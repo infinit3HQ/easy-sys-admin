@@ -3,6 +3,7 @@ package hostops
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -106,7 +107,7 @@ tcp LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:(("docker-proxy",pid=4,fd=4))`,
 
 func TestWatchReportsWhatLetsAContainerTakeTheHost(t *testing.T) {
 	h := watchFixture(t)
-	rep, err := h.Watch(context.Background(), 20)
+	rep, err := h.Watch(context.Background(), 20, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestWatchReportsWhatLetsAContainerTakeTheHost(t *testing.T) {
 
 func TestWatchListsSocketsLoginsKeysAndStartupItems(t *testing.T) {
 	h := watchFixture(t)
-	rep, err := h.Watch(context.Background(), 20)
+	rep, err := h.Watch(context.Background(), 20, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +214,7 @@ func TestWatchSeesANewAndAChangedStartupFile(t *testing.T) {
 
 func TestWatchNamesWhatItCouldNotRead(t *testing.T) {
 	h := &Host{Root: t.TempDir(), Run: failRunner{}, Docker: NewDockerClient(filepath.Join(t.TempDir(), "none.sock"))}
-	rep, err := h.Watch(context.Background(), 15)
+	rep, err := h.Watch(context.Background(), 15, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +231,7 @@ func TestWatchNamesWhatItCouldNotRead(t *testing.T) {
 func TestWatchMarksAContainerDockerDidNotDescribe(t *testing.T) {
 	h := watchFixture(t)
 	h.Docker = watchDocker(t, []map[string]any{{"Id": rogueID, "Names": []string{"/x"}, "State": "running", "Labels": map[string]string{}}}, nil)
-	rep, err := h.Watch(context.Background(), 20)
+	rep, err := h.Watch(context.Background(), 20, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func TestWatchMarksAContainerDockerDidNotDescribe(t *testing.T) {
 func TestWatchRefusesAWindowOutOfRange(t *testing.T) {
 	h := watchFixture(t)
 	for _, n := range []int{0, -5, WatchMaxWindow + 1} {
-		if _, err := h.Watch(context.Background(), n); err == nil {
+		if _, err := h.Watch(context.Background(), n, 0); err == nil {
 			t.Errorf("window %d was accepted", n)
 		}
 	}
@@ -407,5 +408,56 @@ func TestComposeIssuesFindsRunningAndIdleFiles(t *testing.T) {
 		if strings.HasPrefix(is.File, "/home/deploy/app") {
 			t.Errorf("a compose file was read through a link to a directory anyone can write: %+v", is)
 		}
+	}
+}
+
+func TestSSHLoginsPageFromACursor(t *testing.T) {
+	var b strings.Builder
+	base := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < watchMaxLogins+50; i++ {
+		fmt.Fprintf(&b, "%s host sshd[1]: Accepted publickey for ci from 10.0.0.9 port 22 ssh2: ED25519 SHA256:abc\n", base.Add(time.Duration(i)*time.Second).Format("2006-01-02T15:04:05-0700"))
+	}
+	h := &Host{Root: t.TempDir(), Run: &recordingRunner{out: map[string]string{"journalctl": b.String()}}}
+	first, cut, ok := h.sshLogins(context.Background(), 60, 0)
+	if !ok || !cut || len(first) != watchMaxLogins || !first[0].At.Equal(base) {
+		t.Fatalf("first page: %d logins, cut %v, from %v", len(first), cut, first[0].At)
+	}
+	// The same window again, from where the first page stopped.
+	rest, cut, ok := h.sshLogins(context.Background(), 60, first[len(first)-1].At.Unix())
+	if !ok || cut || len(rest) != 50 || !rest[0].At.After(first[len(first)-1].At) {
+		t.Fatalf("second page: %d logins, cut %v", len(rest), cut)
+	}
+}
+
+func TestAnEmptyAgentSecretIsNoSecret(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"services:\n  a:\n    image: portainer/agent\n    ports: ['9001:9001']\n    environment:\n      AGENT_SECRET: ''\n":        true,
+		"services:\n  a:\n    image: portainer/agent\n    ports: ['9001:9001']\n    environment:\n      - AGENT_SECRET=\n":         true,
+		"services:\n  a:\n    image: portainer/agent\n    ports: ['9001:9001']\n    environment:\n      - AGENT_SECRET\n":          false,
+		"services:\n  a:\n    image: portainer/agent\n    ports: ['9001:9001']\n    environment:\n      AGENT_SECRET: ${SECRET}\n": false,
+		"services:\n  a:\n    image: portainer/agent\n    ports: ['9001:9001']\n    env_file: .env\n":                              false,
+	} {
+		issues, _ := parseCompose("/opt/p/compose.yaml", []byte(raw))
+		got := false
+		for _, is := range issues {
+			got = got || is.Code == proto.ComposeAgentNoSecret
+		}
+		if got != want {
+			t.Errorf("missing secret reported %v, want %v, for:\n%s", got, want, raw)
+		}
+	}
+}
+
+func TestACappedComposeScanIsAGap(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i <= composeMaxDirs; i++ {
+		if err := os.MkdirAll(filepath.Join(root, "opt", fmt.Sprintf("d%04d", i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(root, "srv/stack/compose.yaml"), "services:\n  db:\n    image: postgres\n    privileged: true\n")
+	h := &Host{Root: root, TrustedComposeOwner: func(uint32) bool { return true }, TrustedComposeGroup: func(uint32) bool { return true }}
+	if _, _, ok := h.composeIssues(nil); ok {
+		t.Error("a scan that stopped at its directory limit was reported as complete, so a file it did not reach would lose its finding")
 	}
 }

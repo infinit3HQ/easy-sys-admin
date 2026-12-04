@@ -56,7 +56,13 @@ func (h *Host) composeIssues(list []dockerContainer) (issues []proto.ComposeIssu
 			}
 		}
 	}
-	for _, p := range h.scanComposeFiles() {
+	scanned, scannedAll := h.scanComposeFiles()
+	if !scannedAll {
+		// The files that were not reached may hold a finding from last
+		// time. A partial list must not resolve it.
+		ok = false
+	}
+	for _, p := range scanned {
 		add(p, false)
 	}
 	sort.Strings(paths)
@@ -106,7 +112,9 @@ func (h *Host) composeIssues(list []dockerContainer) (issues []proto.ComposeIssu
 	return issues, files, ok
 }
 
-func (h *Host) scanComposeFiles() []string {
+// scanComposeFiles lists the compose files in the scanned directories.
+// complete is false when there were more directories than it reads.
+func (h *Host) scanComposeFiles() (out []string, complete bool) {
 	roots := append([]string{}, composeScanRoots...)
 	if homes, err := os.ReadDir(h.path("/home")); err == nil {
 		for _, e := range homes {
@@ -115,10 +123,11 @@ func (h *Host) scanComposeFiles() []string {
 			}
 		}
 	}
-	var out []string
 	dirs := 0
+	complete = true
 	look := func(dir string) []os.DirEntry {
 		if dirs >= composeMaxDirs {
+			complete = false
 			return nil
 		}
 		dirs++
@@ -142,7 +151,7 @@ func (h *Host) scanComposeFiles() []string {
 			}
 		}
 	}
-	return out
+	return out, complete
 }
 
 // secretNameRe matches environment variable names that hold a secret.
@@ -211,7 +220,9 @@ func parseCompose(file string, raw []byte) (issues []proto.ComposeIssue, parsed 
 		env := composeEnv(svc["environment"])
 		if strings.Contains(strings.ToLower(image), "portainer/agent") && (len(open) > 0 || hostNet) {
 			_, hasFile := svc["env_file"]
-			if _, set := env["AGENT_SECRET"]; !set && !hasFile {
+			// An empty value is no secret. A value that comes from the
+			// shell or an env file is unknown, and is not reported.
+			if v, set := env["AGENT_SECRET"]; (!set && !hasFile) || (set && strings.TrimSpace(v) == "") {
 				add(proto.ComposeAgentNoSecret, "")
 			}
 		}

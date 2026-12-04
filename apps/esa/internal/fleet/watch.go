@@ -209,7 +209,8 @@ func (s *Service) maybeWatch(ctx context.Context, srv store.Server, state *store
 	}
 	var rep proto.WatchReport
 	cctx, cancel := context.WithTimeout(s.netCtx(ctx), time.Minute)
-	err = s.pool.Call(cctx, ep, &rep, "watch", "--since-minutes", strconv.Itoa(loginWindow(known.LoginsThrough, now)))
+	err = s.pool.Call(cctx, ep, &rep, "watch", "--since-minutes", strconv.Itoa(loginWindow(known.LoginsThrough, now)),
+		"--logins-after", strconv.FormatInt(max(known.LoginsThrough.Unix(), 0), 10))
 	cancel()
 	if err != nil {
 		s.noteExposureErr(ctx, srv, err)
@@ -367,9 +368,11 @@ func watchConditions(serverName string, sum WatchSummary, rule store.AlertRule) 
 // be read the reboot is refused: not knowing is not a go-ahead.
 func (s *Service) rebootBlockers(ctx context.Context, srv store.Server) []string {
 	const unknown = "esa could not read this server's open risky services"
+	// An alert still inside its firing delay counts. The delay is about
+	// when to notify, not about whether the finding is real.
 	var alerts []store.Alert
 	err := s.db.WithContext(ctx).
-		Where("account_id = ? AND server_id = ? AND kind = ? AND severity = ? AND resolved_at IS NULL AND fired_at IS NOT NULL",
+		Where("account_id = ? AND server_id = ? AND kind = ? AND severity = ? AND resolved_at IS NULL",
 			srv.AccountID, srv.ID, string(AlertRiskyService), "critical").
 		Order("subject").Find(&alerts).Error
 	if err != nil {
