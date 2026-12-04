@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -827,5 +828,135 @@ func TestAKeyAddedUsedAndRemovedIsStillARecentKey(t *testing.T) {
 	s.applyWatch(ctx, srv, state, gone, false)
 	if got := openNotices(t, s, srv.ID, AlertUnknownLogin); !strings.Contains(got["login root "+intruderKey], "added in the last 72 hours") {
 		t.Fatalf("the login with a key that was added and removed again sent no notice: %v", got)
+	}
+}
+
+func TestAFailedCheckIsNotShownAsCurrent(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 5, 0, 0, time.UTC)
+	prev := WatchSummary{CheckedAt: now.Add(-5 * time.Minute), Ready: true, ServicesRead: true, ComposeRead: true, Gaps: []string{},
+		Findings: []WatchFinding{{Subject: "docker-api 2375/tcp", Severity: "critical", Message: "m"}}}
+	got := watchFailed(prev, now)
+	if got.ServicesRead || got.ComposeRead || got.servicesObserved(now) || !hasGap(got.Gaps, gapWatchFailed) {
+		t.Fatalf("after a failed check: %+v", got)
+	}
+	if len(got.Findings) != 1 || !got.CheckedAt.Equal(prev.CheckedAt) {
+		t.Error("a failed check dropped the last findings")
+	}
+	if again := watchFailed(got, now); len(again.Gaps) != 1 {
+		t.Errorf("gaps %v", again.Gaps)
+	}
+}
+
+func TestAnExpiredAcceptanceBlocksARebootAgain(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	now := time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	a := signIn(t, s, "expired")
+	srv, state := watchServer(t, s, a, "one")
+	s.applyWatch(ctx, srv, state, cleanReport(), false)
+	s.evaluateAlerts(ctx, srv, state)
+	var row store.SecurityIncident
+	if err := s.db.Where("server_id = ? AND kind = ?", srv.ID, string(AlertRiskyService)).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptIncident(ctx, a, row.ID, now.Add(time.Hour), "closed upstream for now"); err != nil {
+		t.Fatal(err)
+	}
+	if why := s.rebootBlockers(ctx, srv); len(why) != 0 {
+		t.Fatalf("blockers %v", why)
+	}
+	// The acceptance runs out. Nothing has read the notices since.
+	now = now.Add(2 * time.Hour)
+	if why := s.rebootBlockers(ctx, srv); len(why) != 1 {
+		t.Fatalf("blockers %v: an acceptance that ran out still let a reboot through", why)
+	}
+}
+
+func TestAClockStepBackDoesNotHideALogin(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	now := time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	a := signIn(t, s, "back")
+	srv, state := watchServer(t, s, a, "code")
+	first := cleanReport()
+	first.ReadAt = now
+	s.applyWatch(ctx, srv, state, first, false)
+	// The server's clock goes back five minutes, then root logs in.
+	rep := cleanReport()
+	rep.ReadAt = now.Add(-3 * time.Minute)
+	rep.Logins = []proto.SSHLogin{{At: now.Add(-4 * time.Minute), User: "root", From: "203.0.113.7", Method: "password"}}
+	now = now.Add(5 * time.Minute)
+	s.applyWatch(ctx, srv, state, rep, false)
+	if got := openNotices(t, s, srv.ID, AlertUnknownLogin); got["login root password"] == "" {
+		t.Fatalf("a login stamped before the cursor was dropped: %v", got)
+	}
+}
+
+func TestALoginWaitsForTheFirstAccessReport(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	now := time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	a := signIn(t, s, "wait")
+	srv, state := watchServer(t, s, a, "code")
+	ready := state.Exposure
+	state.Exposure = store.MustJSON(Exposure{})
+	rep := cleanReport()
+	rep.ReadAt = now
+	login := proto.SSHLogin{At: now.Add(-2 * time.Minute), User: "root", From: "113.177.121.34", Method: "publickey", Fingerprint: intruderKey}
+	rep.Logins = []proto.SSHLogin{login, {At: now.Add(-time.Minute), User: "root", From: "203.0.113.7", Method: "password"}}
+	s.applyWatch(ctx, srv, state, rep, false)
+	got := openNotices(t, s, srv.ID, AlertUnknownLogin)
+	if len(got) != 1 || got["login root password"] == "" {
+		t.Fatalf("notices %v, want only the root password login before the access report", got)
+	}
+	_, _, known := s.loadWatch(ctx, srv.ID)
+	if !known.LoginsThrough.Before(login.At) {
+		t.Fatalf("the cursor moved past a login that could not be judged yet: %v", known.LoginsThrough)
+	}
+	// The access report arrives. The same login is returned again and judged.
+	now = now.Add(5 * time.Minute)
+	state.Exposure = ready
+	rep.ReadAt = now
+	s.applyWatch(ctx, srv, state, rep, false)
+	if got := openNotices(t, s, srv.ID, AlertUnknownLogin); got["login root "+intruderKey] == "" {
+		t.Fatalf("the unknown key login was never judged: %v", got)
+	}
+}
+
+func TestADaemonWarningDoesNotHideASocketProxy(t *testing.T) {
+	rep := cleanReport()
+	rep.Containers = []proto.WatchContainer{{Name: "proxy", Image: "tecnativa/docker-socket-proxy", State: "running", Inspected: true}}
+	rep.Listening = []proto.Listener{
+		{Proto: "tcp", Address: "203.0.113.1", Port: 2376, Process: "dockerd", Exposure: "other"},
+		{Proto: "tcp", Address: "0.0.0.0", Port: 2376, Process: "docker-proxy", Exposure: "all", Container: "proxy"},
+	}
+	sev := map[string]string{}
+	for _, f := range serviceFindings(rep) {
+		sev[f.Subject] = f.Severity
+	}
+	if sev["docker-api 2376/tcp"] != "warning" || sev["docker-socket-proxy 2376/tcp"] != "critical" {
+		t.Fatalf("findings %v", sev)
+	}
+}
+
+func TestALongContainerIdentityStillChangesWithItsRisks(t *testing.T) {
+	c := proto.WatchContainer{Name: "x", Image: "app", State: "running", Inspected: true}
+	for i := 0; i < 12; i++ {
+		c.HostMounts = append(c.HostMounts, fmt.Sprintf("/etc/systemd/system/a-long-unit-name-%02d.service:/units/%02d:ro", i, i))
+	}
+	a := riskyContainers([]proto.WatchContainer{c})[0]
+	c.Devices = []string{"/dev/sda"}
+	b := riskyContainers([]proto.WatchContainer{c})[0]
+	if a.Identity == b.Identity {
+		t.Error("a risk added past the first 200 characters did not change the identity")
+	}
+	if n := len([]rune(b.Identity)); n > 200 {
+		t.Errorf("identity is %d runes", n)
 	}
 }

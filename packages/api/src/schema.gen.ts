@@ -3214,7 +3214,7 @@ export interface components {
             stale: boolean;
             /** @description False when the helper is too old for the watch action. Reinstall it. Nothing below is then a clean result. */
             ready: boolean;
-            /** @description Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, or helper. */
+            /** @description Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, last check (the last try got no report), or helper. */
             gaps: string[];
             /**
              * Format: date-time

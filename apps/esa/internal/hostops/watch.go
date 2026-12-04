@@ -27,6 +27,9 @@ const (
 
 	watchMaxContainers = 300
 	watchMaxLogins     = 500
+	// watchInspectBudget is how long one report spends describing
+	// containers.
+	watchInspectBudget = 25 * time.Second
 	watchMaxStartup    = 3000
 	// watchHashLimit is the largest file hashed on every check. A larger
 	// one is identified by size and modification time.
@@ -82,8 +85,10 @@ func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter int64) (
 			}
 		}
 	}
-	if slices.Contains(rep.Gaps, proto.GapWatchContainers) {
-		// Without the container list a published port may be missing.
+	if !composeListed {
+		// Without the container list a published port may be missing. A
+		// container Docker listed but did not describe is a container
+		// gap only: its ports came with the list.
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchSockets)
 	}
 	rep.ReadAt = time.Now().UTC().Truncate(time.Second)
@@ -235,6 +240,10 @@ func (h *Host) watchContainers(ctx context.Context, list []dockerContainer) (out
 		list, complete = list[:watchMaxContainers], false
 	}
 	out = make([]proto.WatchContainer, 0, len(list))
+	// The caller waits a minute for the whole report. Stop describing
+	// containers well before that, and report the rest as not inspected,
+	// so a slow Docker does not cost the sockets, logins, and files too.
+	deadline := time.Now().Add(watchInspectBudget)
 	for _, c := range list {
 		id := c.ID
 		if len(id) > 12 {
@@ -261,6 +270,11 @@ func (h *Host) watchContainers(ctx context.Context, list []dockerContainer) (out
 			wc.Ports = append(wc.Ports, addr+":"+strconv.Itoa(p.PublicPort)+"/"+p.Type)
 		}
 		sort.Strings(wc.Ports)
+		if time.Now().After(deadline) {
+			complete = false
+			out = append(out, wc)
+			continue
+		}
 		ins, err := h.Docker.inspectWatch(ctx, c.ID)
 		if err != nil {
 			complete = false

@@ -3769,7 +3769,7 @@ components:
         gaps:
           type: array
           items: { type: string }
-          description: 'Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, or helper.'
+          description: 'Parts the last report could not read: containers, listening sockets, ssh logins, authorized keys, startup items, compose files, last check (the last try got no report), or helper.'
         bootTime: { type: string, format: date-time, description: The kernel boot time from the last report. }
         findings:
           type: array

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -200,6 +201,14 @@ func watchArgs(capabilities []string, through, now time.Time) []string {
 // is true. It reports whether the full exposure report should run now
 // instead of waiting for its hour.
 func (s *Service) maybeWatch(ctx context.Context, srv store.Server, state *store.ServerState, booted, budgeted bool) bool {
+	// One check per server at a time. Two polls of one server can overlap,
+	// and the older report must not be saved over the newer one.
+	lock, _ := s.watchLocks.LoadOrStore(srv.ID, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	if !mu.TryLock() {
+		return false
+	}
+	defer mu.Unlock()
 	row, prev, known := s.loadWatch(ctx, srv.ID)
 	now := s.now()
 	if !booted && row.AttemptedAt != nil && now.Sub(*row.AttemptedAt) < watchEvery {
@@ -227,12 +236,24 @@ func (s *Service) maybeWatch(ctx context.Context, srv store.Server, state *store
 		if ctx.Err() == nil {
 			// Keep what is known and try again in five minutes. The summary
 			// goes stale on its own, so old findings are not shown as current.
-			prev.AttemptedAt = now
-			s.saveWatch(ctx, srv, prev, known, now)
+			s.saveWatch(ctx, srv, watchFailed(prev, now), known, now)
 		}
 		return false
 	}
 	return s.applyWatch(ctx, srv, state, rep, booted)
+}
+
+// gapWatchFailed is the gap of a summary whose last try got no report.
+const gapWatchFailed = "last check"
+
+// watchFailed keeps the findings of the last report and marks them as not
+// current: a check that got no answer has read nothing.
+func watchFailed(prev WatchSummary, now time.Time) WatchSummary {
+	prev.AttemptedAt, prev.ServicesRead, prev.ComposeRead = now, false, false
+	if !hasGap(prev.Gaps, gapWatchFailed) {
+		prev.Gaps = append(append([]string{}, prev.Gaps...), gapWatchFailed)
+	}
+	return prev
 }
 
 func watchNotReady(prev WatchSummary, now time.Time) WatchSummary {
@@ -260,9 +281,9 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 		return false
 	}
 	rules, err := s.rules(ctx, srv.AccountID)
+	rulesRead := err == nil
 	if err != nil {
 		s.log.Error("load alert rules", "err", err)
-		rules = map[AlertKind]store.AlertRule{}
 	}
 	sum := WatchSummary{
 		CheckedAt: now, AttemptedAt: now, Ready: true, Gaps: append([]string{}, rep.Gaps...), BootTime: rep.BootTime,
@@ -292,15 +313,19 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 	}
 
 	var notes []watchNote
-	notes = append(notes, s.noteContainers(ctx, srv, rules[AlertRiskyContainer], &known, sum.Containers, !hasGap(rep.Gaps, proto.GapWatchContainers))...)
-	notes = append(notes, s.noteStartup(ctx, srv, rules[AlertStartupItem], &known, rep)...)
 	var ex Exposure
 	if state != nil {
 		_ = state.Exposure.Decode(&ex)
 	}
 	loginsThrough := known.LoginsThrough
-	notes = append(notes, s.noteLogins(ctx, srv, rules[AlertUnknownLogin], &known, rep, ex)...)
-	if rep.LoginsCut && !known.LoginsThrough.After(loginsThrough) && !hasGap(sum.Gaps, proto.GapWatchLogins) {
+	// Without the rules nothing can be judged, and nothing may become
+	// the baseline: what is new now must still be new next time.
+	if rulesRead {
+		notes = append(notes, s.noteContainers(ctx, srv, rules[AlertRiskyContainer], &known, sum.Containers, !hasGap(rep.Gaps, proto.GapWatchContainers))...)
+		notes = append(notes, s.noteStartup(ctx, srv, rules[AlertStartupItem], &known, rep)...)
+		notes = append(notes, s.noteLogins(ctx, srv, rules[AlertUnknownLogin], &known, rep, ex)...)
+	}
+	if rulesRead && rep.LoginsCut && !known.LoginsThrough.After(loginsThrough) && !hasGap(sum.Gaps, proto.GapWatchLogins) {
 		// More logins than one report holds, and no way forward through
 		// them. Say so instead of showing a complete read.
 		sum.Gaps = append(sum.Gaps, proto.GapWatchLogins)
@@ -394,7 +419,8 @@ func (s *Service) rebootBlockers(ctx context.Context, srv store.Server) []string
 	}
 	var accepted []string
 	if err := s.db.WithContext(ctx).Model(&store.SecurityIncident{}).
-		Where("account_id = ? AND server_id = ? AND kind = ? AND state = ?", srv.AccountID, srv.ID, string(AlertRiskyService), "accepted").
+		Where("account_id = ? AND server_id = ? AND kind = ? AND state = ? AND (snooze_until IS NULL OR snooze_until > ?)",
+			srv.AccountID, srv.ID, string(AlertRiskyService), "accepted", s.now()).
 		Pluck("subject", &accepted).Error; err != nil {
 		s.log.Error("list accepted risks", "server_id", srv.ID, "err", err)
 		return []string{unknown}
