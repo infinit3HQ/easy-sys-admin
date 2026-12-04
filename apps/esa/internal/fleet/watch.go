@@ -315,7 +315,8 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 		Containers: riskyContainers(rep.Containers), StartupItems: len(rep.Startup), Keys: len(rep.Keys),
 		Findings: prev.Findings, Compose: prev.Compose, ComposeFiles: prev.ComposeFiles, StaleSockets: prev.StaleSockets,
 	}
-	if !hasGap(rep.Gaps, proto.GapWatchContainers) {
+	// A helper that does not compare sockets says nothing about them.
+	if rep.SocketsCompared && !hasGap(rep.Gaps, proto.GapWatchContainers) {
 		sum.StaleSockets = nil
 		for _, c := range rep.Containers {
 			name := trimRunes(c.Name, 100)

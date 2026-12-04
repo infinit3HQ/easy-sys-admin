@@ -155,12 +155,19 @@ var forceCommandRe = regexp.MustCompile(`(?im)^\s*ForceCommand\s`)
 // has a ForceCommand line. A file that cannot be read counts as true.
 func (h *Host) sshForceCommand() bool {
 	files := []string{sshdConfig}
-	if entries, err := os.ReadDir(h.path(sshdConfigDir)); err == nil {
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".conf") && len(files) <= maxSSHDConfigs {
-				files = append(files, sshdConfigDir+"/"+e.Name())
-			}
+	entries, err := os.ReadDir(h.path(sshdConfigDir))
+	if err != nil && !os.IsNotExist(err) {
+		return true
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".conf") {
+			continue
 		}
+		if len(files) > maxSSHDConfigs {
+			// More files than are read: one of the rest may hold it.
+			return true
+		}
+		files = append(files, sshdConfigDir+"/"+e.Name())
 	}
 	for _, p := range files {
 		raw, trunc, err := h.readRegular(p, maxSSHDConfig)
@@ -564,7 +571,9 @@ func (h *Host) packageSources(ctx context.Context, add addFinding, checked func(
 	case fileExists(h.path("/usr/bin/dnf")):
 		checked("dnf")
 		// "name.arch  version  @System" for packages no repository has.
-		out, err := h.output(ctx, 90*time.Second, "dnf", "-q", "-C", "list", "extras")
+		// A repository with no cached metadata must fail the command:
+		// skipped, every package from it would look like it has no source.
+		out, err := h.output(ctx, 90*time.Second, "dnf", "-q", "-C", "--setopt=*.skip_if_unavailable=False", "list", "extras")
 		if err != nil {
 			ok = false
 		}
@@ -769,11 +778,16 @@ func (h *Host) unclaimedSetup(ctx context.Context, list []dockerContainer, add a
 			if len(c.Names) > 0 {
 				name = strings.TrimPrefix(c.Names[0], "/")
 			}
-			answered, probeable := false, false
+			answered, probeable, elsewhere := false, false, false
 			for _, p := range c.Ports {
+				// An unpublished port is not reachable at all.
+				if p.PublicPort <= 0 || p.Type != "tcp" || !(p.PrivatePort == 9000 || p.PrivatePort == 9443) {
+					continue
+				}
 				// A port bound to one address may have another service on
-				// loopback, and an unpublished port is not reachable at all.
-				if p.PublicPort <= 0 || p.Type != "tcp" || !(p.PrivatePort == 9000 || p.PrivatePort == 9443) || !onLoopback[p.IP] {
+				// loopback, so it is not asked. It is still published.
+				if !onLoopback[p.IP] {
+					elsewhere = true
 					continue
 				}
 				probeable = true
@@ -801,7 +815,11 @@ func (h *Host) unclaimedSetup(ctx context.Context, list []dockerContainer, add a
 				}
 			}
 			if !probeable {
-				// Not published where anyone can open it: nothing to claim.
+				// Published only where it cannot be asked from here: its
+				// state is unknown. Not published at all: nothing to claim.
+				if elsewhere {
+					ok = false
+				}
 				continue
 			}
 			checked(strings.ToLower(app.name) + " setup")

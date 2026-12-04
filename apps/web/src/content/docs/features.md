@@ -104,7 +104,7 @@ The same check reads the compose files on the server: the ones running projects 
 
 The watch check also reports a container that holds a Docker socket Docker has since replaced, which happens after a Docker upgrade: the container runs and cannot reach Docker. And it reads Docker's event log for containers that started and were removed between two checks. The first one from an image opens a notice. Docker's log names only the image and is lost when Docker restarts, so this is partial evidence.
 
-Once an hour a defences check looks for protection that looks fine and is not working. It is on by default, and each finding is a "defence" alert.
+Once an hour a defences check looks for protection that looks fine and is not working. It is on by default. Each finding is a "defence" alert, except the unclaimed Portainer, which is a risky service.
 
 - An SSH key with `restrict`, `permitopen`, or `no-pty` and no forced command. It can still run any command.
 - Saved firewall rules that fail their own test, so the next boot comes up without them. esa will not reboot the server while this is open. Also saved rules that differ from the live ones.

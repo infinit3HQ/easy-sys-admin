@@ -252,6 +252,11 @@ type dockerEvent struct {
 	} `json:"Actor"`
 }
 
+const (
+	maxEvents     = 5000
+	maxEventBytes = 4 << 20
+)
+
 // containerEvents reads the container create events between two times.
 // With an end time Docker sends what it still has and closes the stream.
 func (d *DockerClient) containerEvents(ctx context.Context, since, until int64) ([]dockerEvent, error) {
@@ -274,17 +279,25 @@ func (d *DockerClient) containerEvents(ctx context.Context, since, until int64) 
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("docker events: %s", resp.Status)
 	}
+	// One byte past the limit tells a stream that ended from one that was cut.
+	body := &io.LimitedReader{R: resp.Body, N: maxEventBytes + 1}
 	var out []dockerEvent
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 4<<20))
-	for len(out) < 5000 {
+	dec := json.NewDecoder(body)
+	for {
 		var e dockerEvent
 		if err := dec.Decode(&e); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			if errors.Is(err, io.EOF) && body.N > 0 {
+				return out, nil
+			}
+			if body.N <= 0 {
+				return out, errors.New("docker events: more than one report reads")
 			}
 			return out, fmt.Errorf("docker events: %w", err)
 		}
+		if len(out) >= maxEvents {
+			// A read that was cut is not a complete read.
+			return out, errors.New("docker events: more than one report reads")
+		}
 		out = append(out, e)
 	}
-	return out, nil
 }

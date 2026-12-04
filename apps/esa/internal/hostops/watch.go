@@ -28,7 +28,8 @@ const (
 
 	watchMaxContainers = 300
 	watchMaxLogins     = 500
-	watchMaxGone       = 100
+	// Docker keeps a few hundred events, so this is above what one read holds.
+	watchMaxGone = 500
 	// watchInspectBudget is how long one report spends describing
 	// containers.
 	watchInspectBudget = 25 * time.Second
@@ -104,6 +105,7 @@ func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter, eventsS
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchSockets)
 	}
 	rep.ReadAt = time.Now().UTC().Truncate(time.Second)
+	rep.SocketsCompared = true
 	logins, cut, ok := h.sshLogins(ctx, sinceMinutes, loginsAfter)
 	rep.Logins, rep.LoginsCut = logins, cut
 	if !ok {
@@ -350,7 +352,8 @@ func (h *Host) staleSocket(pid int, source, dest string) (stale, known bool) {
 	if pid <= 0 {
 		return false, false
 	}
-	host, err := os.Lstat(h.path(path.Clean(source)))
+	// A bind mount follows a link at the source, so the host side does too.
+	host, err := os.Stat(h.path(path.Clean(source)))
 	if err != nil {
 		return false, false
 	}
@@ -427,8 +430,12 @@ func (h *Host) goneContainers(ctx context.Context, list []dockerContainer, since
 	var out []proto.GoneContainer
 	seen := map[string]bool{}
 	for _, e := range events {
-		if e.Action != "create" || have[e.Actor.ID] || seen[e.Actor.ID] || len(out) >= watchMaxGone {
+		if e.Action != "create" || have[e.Actor.ID] || seen[e.Actor.ID] {
 			continue
+		}
+		if len(out) >= watchMaxGone {
+			// A list that was cut is not a complete read.
+			return out, errors.New("too many short-lived containers for one report")
 		}
 		seen[e.Actor.ID] = true
 		out = append(out, proto.GoneContainer{
