@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -394,9 +396,78 @@ func TestAnUnpublishedPortainerIsNotAskedAndIsNotAGap(t *testing.T) {
 		return http.StatusNotFound, nil
 	}
 	t.Cleanup(func() { setupProbe = prev })
+	// Published on an address loopback does not reach: it is not asked,
+	// and its state is unknown.
 	rep, _ := h.Defences(context.Background(), "")
-	if hasFinding(rep, proto.DefenceUnclaimed, "") || slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
+	if hasFinding(rep, proto.DefenceUnclaimed, "") || !slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
 		t.Errorf("findings %v gaps %v", findingCodes(rep), rep.Gaps)
+	}
+	// Not published at all: nothing to claim, and nothing unknown.
+	h.Docker = watchDocker(t, []map[string]any{
+		{"Id": "p1", "Names": []string{"/portainer"}, "Image": "portainer/portainer-ce:2.21", "State": "running", "Labels": map[string]string{},
+			"Ports": []map[string]any{{"PrivatePort": 9443, "Type": "tcp"}, {"PrivatePort": 9000, "Type": "tcp"}}},
+	}, nil)
+	rep, _ = h.Defences(context.Background(), "")
+	if hasFinding(rep, proto.DefenceUnclaimed, "") || slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
+		t.Errorf("unpublished: findings %v gaps %v", findingCodes(rep), rep.Gaps)
+	}
+}
+
+func TestTooManySSHDConfigFilesMayHoldAForceCommand(t *testing.T) {
+	h, _ := defenceFixture(t)
+	before := h.sshForceCommand()
+	for i := range maxSSHDConfigs + 2 {
+		writeFile(t, filepath.Join(h.Root, "etc/ssh/sshd_config.d", "n"+strconv.Itoa(i)+".conf"), "Port 22\n")
+	}
+	if before || !h.sshForceCommand() {
+		t.Errorf("before %v; files that were not read were taken to hold no ForceCommand", before)
+	}
+}
+
+func TestAHostSocketBehindALinkIsNotStale(t *testing.T) {
+	root := t.TempDir()
+	h := &Host{Root: root}
+	writeFile(t, filepath.Join(root, "run/podman/podman.sock"), "sock")
+	if err := os.Symlink(filepath.Join(root, "run/podman/podman.sock"), filepath.Join(root, "run/docker.sock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "proc/9/root/run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(root, "run/podman/podman.sock"), filepath.Join(root, "proc/9/root/run/docker.sock")); err != nil {
+		t.Fatal(err)
+	}
+	if stale, known := h.staleSocket(9, "/run/docker.sock", "/run/docker.sock"); stale || !known {
+		t.Errorf("stale %v known %v", stale, known)
+	}
+}
+
+func TestACutEventReadIsAnError(t *testing.T) {
+	dir, err := os.MkdirTemp("", "esa-events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	ln, err := net.Listen("unix", filepath.Join(dir, "d.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int64
+	n.Store(maxEvents + 1)
+	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for i := range n.Load() {
+			_, _ = w.Write([]byte(`{"Action":"create","Actor":{"ID":"c` + strconv.FormatInt(i, 10) + `"},"time":1}` + "\n"))
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	d := NewDockerClient(filepath.Join(dir, "d.sock"))
+	if _, err := d.containerEvents(context.Background(), 1, 2); err == nil {
+		t.Error("a read cut at the event limit was reported as complete")
+	}
+	n.Store(3)
+	if got, err := d.containerEvents(context.Background(), 1, 2); err != nil || len(got) != 3 {
+		t.Errorf("a short read: %d events, err %v", len(got), err)
 	}
 }
 

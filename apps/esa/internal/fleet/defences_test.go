@@ -232,6 +232,15 @@ func TestAStaleSocketIsADefenceFinding(t *testing.T) {
 		t.Error("a server whose defences were never checked is shown as checked")
 	}
 
+	// A helper too old to compare sockets says nothing about them.
+	older := cleanReport()
+	older.SocketsCompared = false
+	s.applyWatch(ctx, srv, state, older, false)
+	s.evaluateAlerts(ctx, srv, state)
+	if len(openAlerts(t, s, srv.ID, AlertDefence)) != 1 {
+		t.Fatal("an older helper resolved the stale socket")
+	}
+
 	// The comparison could not be made this time: the last answer stays.
 	unknown := cleanReport()
 	unknown.Containers[0].SocketUnknown = true

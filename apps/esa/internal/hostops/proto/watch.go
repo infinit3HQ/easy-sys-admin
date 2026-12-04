@@ -93,6 +93,9 @@ type WatchReport struct {
 	// the caller asked from. Docker keeps only its most recent events and
 	// forgets them when it restarts, so an empty list is not proof.
 	Gone []GoneContainer `json:"gone,omitempty"`
+	// SocketsCompared is true from a helper that compares Docker sockets.
+	// An older one sets no StaleSocket, which says nothing about them.
+	SocketsCompared bool `json:"socketsCompared,omitempty"`
 	// Events is true when Docker's events were asked for and read.
 	Events bool `json:"events,omitempty"`
 	// Gaps names the parts that were not read.

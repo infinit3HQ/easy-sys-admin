@@ -212,9 +212,11 @@ function Defences({ d }: { d?: DefenceSummary }) {
         <>
           {rows.length === 0 && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {read && !d.stale
-                ? 'None seen in the last hourly check.'
-                : 'Unknown. The hourly check has not been read lately.'}
+              {!read || d.stale
+                ? 'Unknown. The hourly check has not been read lately.'
+                : gaps.length > 0
+                  ? 'None seen in the parts that were read.'
+                  : 'None seen in the last hourly check.'}
             </p>
           )}
           <p className="mt-1 text-xs text-muted-foreground">
