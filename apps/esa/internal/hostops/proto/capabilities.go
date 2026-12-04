@@ -11,7 +11,7 @@ var Actions = []string{
 	"status", "updates", "upgrade-precheck", "upgrade-start", "upgrade-exec", "upgrade-status",
 	"clean", "services", "service", "containers", "container", "container-update", "image-check",
 	"logs", "access", "security", "jobs", "recovery", "inventory", "reboot", "uninstall",
-	"set-control-key", "watch",
+	"set-control-key", "watch", "defences",
 }
 
 // Features are behaviours of existing actions that the control plane must
@@ -23,6 +23,7 @@ var Features = []string{
 	FeatureUpgradeIdempotent,
 	FeatureRPMUpdates,
 	FeatureWatchLoginsAfter,
+	FeatureWatchEvents,
 }
 
 // FeatureUpgradeAllow is the --allow flag of upgrade-start.
@@ -37,6 +38,10 @@ const FeatureRPMUpdates = "rpm-updates"
 // FeatureWatchLoginsAfter is the --logins-after flag of watch. A helper
 // without it is asked by time window alone.
 const FeatureWatchLoginsAfter = "watch-logins-after"
+
+// FeatureWatchEvents is the --events-since flag of watch, and the stale
+// socket flag on each container.
+const FeatureWatchEvents = "watch-events"
 
 // AllowNone is the --allow value for an empty list. It is not a valid
 // package name, so it cannot be confused with one.

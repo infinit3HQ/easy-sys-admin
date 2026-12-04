@@ -44,7 +44,8 @@ func rogueContainer(name string) proto.WatchContainer {
 func cleanReport() proto.WatchReport {
 	return proto.WatchReport{
 		Revision: proto.WatchRevision, BootTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), DockerInstalled: true,
-		Containers: []proto.WatchContainer{agentContainer(false)},
+		SocketsCompared: true,
+		Containers:      []proto.WatchContainer{agentContainer(false)},
 		Listening: []proto.Listener{
 			{Proto: "tcp", Address: "0.0.0.0", Port: 22, Process: "sshd", Exposure: "all"},
 			{Proto: "tcp", Address: "0.0.0.0", Port: 9001, Process: "docker-proxy", Exposure: "all", Container: "portainer_agent"},
@@ -787,12 +788,12 @@ func TestAPendingCriticalFindingBlocksAReboot(t *testing.T) {
 
 func TestWatchArgsSendTheCursorOnlyToAHelperThatTakesIt(t *testing.T) {
 	through := time.Unix(1796300000, 0)
-	old := watchArgs([]string{"watch"}, through, through.Add(time.Minute))
+	old := watchArgs([]string{"watch"}, through, time.Time{}, through.Add(time.Minute))
 	if slices.Contains(old, "--logins-after") {
 		t.Errorf("an older helper was sent a flag it refuses: %v", old)
 	}
-	cur := watchArgs(proto.Capabilities(), through, through.Add(time.Minute))
-	if !slices.Contains(cur, "--logins-after") || cur[len(cur)-1] != "1796300000" {
+	cur := watchArgs(proto.Capabilities(), through, time.Time{}, through.Add(time.Minute))
+	if !slices.Contains(cur, "--logins-after") || !slices.Contains(cur, "1796300000") || !slices.Contains(cur, "--events-since") {
 		t.Errorf("args %v", cur)
 	}
 }

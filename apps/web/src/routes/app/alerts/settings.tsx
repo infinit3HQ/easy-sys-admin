@@ -171,6 +171,7 @@ const ruleText: Record<AlertRule['kind'], { title: string; unit?: string }> = {
   disk: { title: 'Disk use above', unit: '%' },
   inode: { title: 'Inode use above', unit: '%' },
   memory: { title: 'Memory use above', unit: '%' },
+  cpu: { title: 'CPU use above', unit: '%' },
   unreachable: { title: 'Server not answering' },
   failed_unit: { title: 'A systemd unit failed' },
   container: { title: 'Container unhealthy or restarting' },
@@ -188,6 +189,7 @@ const ruleText: Record<AlertRule['kind'], { title: string; unit?: string }> = {
   risky_container: { title: 'A new container that can reach the host' },
   unknown_login: { title: 'An SSH login with an unknown or new key' },
   startup_item: { title: 'A new or changed startup file' },
+  defence: { title: 'A defence that looks fine and is not working' },
 }
 
 function Rules() {

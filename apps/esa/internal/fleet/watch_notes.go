@@ -89,9 +89,67 @@ func (s *Service) noteContainers(ctx context.Context, srv store.Server, rule sto
 		}
 		return notes
 	}
-	s.resolveGone(ctx, srv, AlertRiskyContainer, func(subject string) bool { return slices.Contains(ids, subject) })
+	s.resolveGone(ctx, srv, AlertRiskyContainer, func(subject string) bool {
+		// A container that came and went has nothing to see go away.
+		return strings.HasPrefix(subject, goneSubjectPrefix) || slices.Contains(ids, subject)
+	})
 	known.Containers, known.ContainersSeeded = ids, true
 	return notes
+}
+
+// goneSubjectPrefix starts the subject of a notice for a container that
+// ran and was removed between two checks.
+const goneSubjectPrefix = "gone "
+
+// maxGoneImages bounds the images remembered for short-lived containers.
+const maxGoneImages = 300
+
+// noteGone opens a notice the first time a container from an image ran
+// and was removed between two checks. Docker's event log names the image
+// and not what the container could reach, and it forgets on a restart, so
+// this is partial evidence and an empty result proves nothing. The first
+// read seeds without a notice.
+func (s *Service) noteGone(ctx context.Context, srv store.Server, rule store.AlertRule, known *watchKnown, rep proto.WatchReport) []watchNote {
+	if !rep.Events || hasGap(rep.Gaps, proto.GapWatchEvents) || hasGap(rep.Gaps, proto.GapWatchContainers) {
+		return nil
+	}
+	running := map[string]bool{}
+	for _, c := range rep.Containers {
+		running[goneImage(c.Image)] = true
+	}
+	var notes []watchNote
+	for _, g := range rep.Gone {
+		image := goneImage(g.Image)
+		if image == "" || running[image] || slices.Contains(known.GoneImages, image) {
+			continue
+		}
+		known.GoneImages = append(known.GoneImages, image)
+		if !known.GoneSeeded || !rule.Enabled {
+			continue
+		}
+		msg := trimRunes(fmt.Sprintf("%s: a container from the image %s (%s) ran and was removed between two checks. Docker's event log does not say what it could reach", srv.Name, image, g.Name), 600)
+		if s.signal(ctx, srv, rule, AlertRiskyContainer, goneSubjectPrefix+image, "warning", msg, true) {
+			notes = append(notes, watchNote{kind: AlertRiskyContainer, severity: "warning", message: msg})
+		}
+	}
+	if n := len(known.GoneImages); n > maxGoneImages {
+		known.GoneImages = slices.Clone(known.GoneImages[n-maxGoneImages:])
+	}
+	known.GoneSeeded = true
+	if !rep.ReadAt.IsZero() {
+		known.EventsThrough = rep.ReadAt
+	}
+	return notes
+}
+
+// goneImage names an image for a short-lived container. One started by a
+// bare image ID is left out: the older image builder makes one for every
+// build step, each with a new ID.
+func goneImage(image string) string {
+	if strings.HasPrefix(image, "sha256:") {
+		return ""
+	}
+	return imageRepo(image)
 }
 
 // noteStartup opens a notice for each startup file that is new or changed

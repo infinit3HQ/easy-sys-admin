@@ -90,6 +90,8 @@ func (e AlertSeverity) Valid() bool {
 const (
 	AlertRuleKindCertExpiry     AlertRuleKind = "cert_expiry"
 	AlertRuleKindContainer      AlertRuleKind = "container"
+	AlertRuleKindCpu            AlertRuleKind = "cpu"
+	AlertRuleKindDefence        AlertRuleKind = "defence"
 	AlertRuleKindDisk           AlertRuleKind = "disk"
 	AlertRuleKindExposure       AlertRuleKind = "exposure"
 	AlertRuleKindFailedUnit     AlertRuleKind = "failed_unit"
@@ -114,6 +116,10 @@ func (e AlertRuleKind) Valid() bool {
 	case AlertRuleKindCertExpiry:
 		return true
 	case AlertRuleKindContainer:
+		return true
+	case AlertRuleKindCpu:
+		return true
+	case AlertRuleKindDefence:
 		return true
 	case AlertRuleKindDisk:
 		return true
@@ -1505,6 +1511,12 @@ type DatasetList struct {
 // Day defines model for Day.
 type Day string
 
+// DefenceFinding defines model for DefenceFinding.
+type DefenceFinding = fleet.DefenceFinding
+
+// DefenceSummary The hourly defences check. It looks for protection that looks fine and is not working. It only reads.
+type DefenceSummary = fleet.DefenceSummary
+
 // Delivery defines model for Delivery.
 type Delivery struct {
 	Attempts  int        `json:"attempts"`
@@ -2796,6 +2808,9 @@ type Token struct {
 type TokenList struct {
 	Items []Token `json:"items"`
 }
+
+// TopProcess The process that used the most CPU during the one-second sample. Its name comes from the kernel and is 15 characters at most. No command line is read.
+type TopProcess = proto.TopProcess
 
 // TwoFactorCode defines model for TwoFactorCode.
 type TwoFactorCode struct {

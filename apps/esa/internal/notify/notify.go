@@ -111,7 +111,12 @@ func (s *Sender) Send(ctx context.Context, ch store.NotifyChannel, raw []byte, m
 	case "ntfy":
 		return s.ntfy(ctx, c, title, m)
 	case "discord":
-		return s.postJSON(ctx, c.URL, map[string]any{"content": emoji(m) + " **" + title + "**\n" + m.URL}, nil)
+		return s.postJSON(ctx, c.URL, map[string]any{
+			"content": emoji(m) + " **" + title + "**\n" + m.URL,
+			// A title can hold a name chosen on the server, such as a
+			// process name. It must not ping anyone.
+			"allowed_mentions": map[string]any{"parse": []string{}},
+		}, nil)
 	case "slack":
 		return s.postJSON(ctx, c.URL, map[string]any{"text": emoji(m) + " *" + title + "*\n" + m.URL}, nil)
 	case "webhook":

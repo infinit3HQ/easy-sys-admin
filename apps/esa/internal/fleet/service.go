@@ -142,6 +142,9 @@ type Service struct {
 	watchBudget atomic.Int32
 	// watchLocks holds one mutex per server id for the watch check.
 	watchLocks   sync.Map
+	defenceLocks sync.Map
+	// alertLocks holds one mutex per server id for alert evaluation.
+	alertLocks   sync.Map
 	advisoryFeed string
 	scanner      string
 	// scanDBAt is when the scanner's database was last updated.

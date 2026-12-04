@@ -67,6 +67,12 @@ type WatchSummary struct {
 	Compose      []ComposeFinding `json:"compose"`
 	ComposeRead  bool             `json:"composeRead"`
 	ComposeFiles int              `json:"composeFiles"`
+	// StaleSockets names the running containers whose Docker socket is
+	// not the one the host has now.
+	StaleSockets []string `json:"staleSockets,omitempty"`
+	// Defences is the hourly defences check. It is filled in when the
+	// summary is read for the API and is not stored here.
+	Defences *DefenceSummary `json:"defences,omitempty"`
 }
 
 // Stale reports whether the summary is too old to describe the server now.
@@ -97,6 +103,12 @@ type watchKnown struct {
 	LoginsThrough time.Time `json:"loginsThrough"`
 	BootTime      time.Time `json:"bootTime"`
 	ForcedAt      time.Time `json:"forcedAt"`
+	// EventsThrough is the helper's clock at the last read of Docker's
+	// events. GoneImages are the images of short-lived containers already
+	// reported, or seen at the first read.
+	EventsThrough time.Time `json:"eventsThrough"`
+	GoneSeeded    bool      `json:"goneSeeded,omitempty"`
+	GoneImages    []string  `json:"goneImages,omitempty"`
 }
 
 func (s *Service) takeWatchSlot() bool {
@@ -174,6 +186,8 @@ func (s *Service) GetWatch(ctx context.Context, a Actor, serverID int64) (WatchS
 	if sum.Compose == nil {
 		sum.Compose = []ComposeFinding{}
 	}
+	def := s.defenceView(ctx, serverID, sum)
+	sum.Defences = &def
 	return sum, nil
 }
 
@@ -189,10 +203,21 @@ func loginWindow(through, now time.Time) int {
 
 // watchArgs is the helper call. The login cursor is sent only to a helper
 // that says it takes it: an older one refuses a flag it does not know.
-func watchArgs(capabilities []string, through, now time.Time) []string {
+//
+// events is when Docker's events were last read. The read starts one
+// check earlier than that, so a container that was listed last time and
+// is gone now is still found.
+func watchArgs(capabilities []string, through, events, now time.Time) []string {
 	args := []string{"watch", "--since-minutes", strconv.Itoa(loginWindow(through, now))}
 	if proto.Supports(capabilities, proto.FeatureWatchLoginsAfter) {
 		args = append(args, "--logins-after", strconv.FormatInt(max(through.Unix(), 0), 10))
+	}
+	if proto.Supports(capabilities, proto.FeatureWatchEvents) {
+		since := now.Add(-2 * watchEvery)
+		if !events.IsZero() && events.Before(now) {
+			since = events.Add(-watchEvery - time.Minute)
+		}
+		args = append(args, "--events-since", strconv.FormatInt(max(since.Unix(), 1), 10))
 	}
 	return args
 }
@@ -228,7 +253,7 @@ func (s *Service) maybeWatch(ctx context.Context, srv store.Server, state *store
 	}
 	var rep proto.WatchReport
 	cctx, cancel := context.WithTimeout(s.netCtx(ctx), time.Minute)
-	args := watchArgs(ep.Capabilities, known.LoginsThrough, now)
+	args := watchArgs(ep.Capabilities, known.LoginsThrough, known.EventsThrough, now)
 	err = s.pool.Call(cctx, ep, &rep, args[0], args[1:]...)
 	cancel()
 	if err != nil {
@@ -288,7 +313,20 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 	sum := WatchSummary{
 		CheckedAt: now, AttemptedAt: now, Ready: true, Gaps: append([]string{}, rep.Gaps...), BootTime: rep.BootTime,
 		Containers: riskyContainers(rep.Containers), StartupItems: len(rep.Startup), Keys: len(rep.Keys),
-		Findings: prev.Findings, Compose: prev.Compose, ComposeFiles: prev.ComposeFiles,
+		Findings: prev.Findings, Compose: prev.Compose, ComposeFiles: prev.ComposeFiles, StaleSockets: prev.StaleSockets,
+	}
+	// A helper that does not compare sockets says nothing about them.
+	if rep.SocketsCompared && !hasGap(rep.Gaps, proto.GapWatchContainers) {
+		sum.StaleSockets = nil
+		for _, c := range rep.Containers {
+			name := trimRunes(c.Name, 100)
+			// A comparison that could not be made keeps the last answer.
+			stale := c.StaleSocket || (c.SocketUnknown && slices.Contains(prev.StaleSockets, name))
+			if stale && len(sum.StaleSockets) < 50 && !slices.Contains(sum.StaleSockets, name) {
+				sum.StaleSockets = append(sum.StaleSockets, name)
+			}
+		}
+		sort.Strings(sum.StaleSockets)
 	}
 	if !hasGap(rep.Gaps, proto.GapWatchCompose) {
 		sum.Compose, sum.ComposeFiles, sum.ComposeRead = composeFindings(rep.Compose), rep.ComposeFiles, true
@@ -322,6 +360,7 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 	// the baseline: what is new now must still be new next time.
 	if rulesRead {
 		notes = append(notes, s.noteContainers(ctx, srv, rules[AlertRiskyContainer], &known, sum.Containers, !hasGap(rep.Gaps, proto.GapWatchContainers))...)
+		notes = append(notes, s.noteGone(ctx, srv, rules[AlertRiskyContainer], &known, rep)...)
 		notes = append(notes, s.noteStartup(ctx, srv, rules[AlertStartupItem], &known, rep)...)
 		notes = append(notes, s.noteLogins(ctx, srv, rules[AlertUnknownLogin], &known, rep, ex)...)
 	}
@@ -397,6 +436,11 @@ func watchConditions(serverName string, sum WatchSummary, rule store.AlertRule) 
 	return out
 }
 
+// blockingKinds are the alert kinds whose critical findings stop a reboot:
+// a service that hands over the server after a restart, and saved firewall
+// rules that will not load at the next boot.
+var blockingKinds = []string{string(AlertRiskyService), string(AlertDefence)}
+
 // rebootBlockers lists the risky services that make a reboot dangerous: a
 // service that hands the server to its first caller after a restart. A
 // notice a person accepted as a risk does not block. When the list cannot
@@ -407,9 +451,9 @@ func (s *Service) rebootBlockers(ctx context.Context, srv store.Server) []string
 	// when to notify, not about whether the finding is real.
 	var alerts []store.Alert
 	err := s.db.WithContext(ctx).
-		Where("account_id = ? AND server_id = ? AND kind = ? AND severity = ? AND resolved_at IS NULL",
-			srv.AccountID, srv.ID, string(AlertRiskyService), "critical").
-		Order("subject").Find(&alerts).Error
+		Where("account_id = ? AND server_id = ? AND kind IN ? AND severity = ? AND resolved_at IS NULL",
+			srv.AccountID, srv.ID, blockingKinds, "critical").
+		Order("kind, subject").Find(&alerts).Error
 	if err != nil {
 		s.log.Error("list risky services", "server_id", srv.ID, "err", err)
 		return []string{unknown}
@@ -417,13 +461,17 @@ func (s *Service) rebootBlockers(ctx context.Context, srv store.Server) []string
 	if len(alerts) == 0 {
 		return nil
 	}
-	var accepted []string
-	if err := s.db.WithContext(ctx).Model(&store.SecurityIncident{}).
-		Where("account_id = ? AND server_id = ? AND kind = ? AND state = ? AND (snooze_until IS NULL OR snooze_until > ?)",
-			srv.AccountID, srv.ID, string(AlertRiskyService), "accepted", s.now()).
-		Pluck("subject", &accepted).Error; err != nil {
+	var rows []store.SecurityIncident
+	if err := s.db.WithContext(ctx).Select("kind", "subject").
+		Where("account_id = ? AND server_id = ? AND kind IN ? AND state = ? AND (snooze_until IS NULL OR snooze_until > ?)",
+			srv.AccountID, srv.ID, blockingKinds, "accepted", s.now()).
+		Find(&rows).Error; err != nil {
 		s.log.Error("list accepted risks", "server_id", srv.ID, "err", err)
 		return []string{unknown}
+	}
+	accepted := map[string]bool{}
+	for _, r := range rows {
+		accepted[r.Kind+" "+r.Subject] = true
 	}
 	var out []string
 	for _, al := range alerts {
@@ -432,7 +480,7 @@ func (s *Service) rebootBlockers(ctx context.Context, srv store.Server) []string
 		if strings.HasPrefix(al.Subject, composeSubjectPrefix) {
 			continue
 		}
-		if !slices.Contains(accepted, al.Subject) {
+		if !accepted[al.Kind+" "+al.Subject] {
 			out = append(out, al.Message)
 		}
 	}

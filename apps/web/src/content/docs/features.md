@@ -91,7 +91,7 @@ A group with two or more servers that have a current exposure summary lists wher
 
 ## Alerts
 
-An alert fires after its condition has held for the duration you set, and it resolves when the condition clears. Kinds include disk, inodes, memory, unreachable, failed unit, unhealthy container, certificate expiry, failed run, host key change, exposure, a new socket on all interfaces, a new SSH key, and security updates that have been waiting. Exposure is off until you enable it. The new-port and new-key notices fire once. An admin can mark them reviewed or snooze them for at most 7 days. A snooze comes back on its own. A later event for the same thing opens it again. Reviewing or snoozing does not change the server. Notifications are stored before they are sent, and a restart retries them. Five failures leave the delivery marked dead. A maintenance window quiets ordinary notices and does not hide a host key change or a new SSH key. A security update alerts after the number of days you set, 7 by default.
+An alert fires after its condition has held for the duration you set, and it resolves when the condition clears. Kinds include disk, inodes, memory, CPU, unreachable, failed unit, unhealthy container, certificate expiry, failed run, host key change, exposure, a new socket on all interfaces, a new SSH key, and security updates that have been waiting. Exposure is off until you enable it. The new-port and new-key notices fire once. An admin can mark them reviewed or snooze them for at most 7 days. A snooze comes back on its own. A later event for the same thing opens it again. Reviewing or snoozing does not change the server. Notifications are stored before they are sent, and a restart retries them. Five failures leave the delivery marked dead. A maintenance window quiets ordinary notices and does not hide a host key change or a new SSH key. A security update alerts after the number of days you set, 7 by default.
 
 Every 5 minutes, and right after a server reboots, a watch check looks for four more things. It is on by default.
 
@@ -102,7 +102,22 @@ Every 5 minutes, and right after a server reboots, a watch check looks for four 
 
 The same check reads the compose files on the server: the ones running projects were started from, and the ones in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories. A service that runs privileged, shares the host's processes, mounts a sensitive host path for writing, or publishes a Portainer agent without `AGENT_SECRET` opens an alert. A mounted Docker socket, a database published to every address, and a password written in the file are listed on the server's security tab as warnings. esa reports the name of the variable, never its value.
 
-The first check of containers, keys, and startup files sets the baseline and sends nothing. The check reads bind addresses and cannot see a cloud firewall. It polls, so a container that starts and is removed within 5 minutes is missed. It never changes the server. The server's security tab shows the last check and what it could not read. The helper on older servers needs a reinstall first.
+The watch check also reports a container that holds a Docker socket Docker has since replaced, which happens after a Docker upgrade: the container runs and cannot reach Docker. And it reads Docker's event log for containers that started and were removed between two checks. The first one from an image opens a notice. Docker's log names only the image and is lost when Docker restarts, so this is partial evidence.
+
+Once an hour a defences check looks for protection that looks fine and is not working. It is on by default. Each finding is a "defence" alert, except the unclaimed Portainer, which is a risky service.
+
+- An SSH key with `restrict`, `permitopen`, or `no-pty` and no forced command. It can still run any command.
+- Saved firewall rules that fail their own test, so the next boot comes up without them. esa will not reboot the server while this is open. Also saved rules that differ from the live ones.
+- CrowdSec that reads no log lines, has no bouncer, has one that stopped asking, or does not cover published container ports. fail2ban with no jail.
+- A ban by the server's own blocker on the address esa connects from, or on another of your servers.
+- Installed packages that no source can update, an apt source that names another release, and a logrotate error.
+- A Portainer whose setup page nobody has claimed. This one is a critical risky service, and it blocks a reboot.
+
+A tool that is not installed has no finding. What esa could not read is listed as not read, never as clean. esa changes nothing for any of these.
+
+The CPU alert fires at 90% for 10 minutes by default and names the busiest process, its parent, and how long it has run.
+
+The first check of containers, keys, and startup files sets the baseline and sends nothing. The check reads bind addresses and cannot see a cloud firewall. It polls, so a container that starts and is removed within 5 minutes is seen only in Docker's event log. It never changes the server. The server's security tab shows the last check and what it could not read. The helper on older servers needs a reinstall first.
 
 A socket notice resolves when a complete check no longer sees any of its recorded sockets. A grouped notice keeps the full list even when its message shows only eight sockets. A failed socket or Docker-port read leaves the notice open. Older grouped notices without a stored list stay open because esa cannot tell whether every socket has gone. Resolution does not prove that the port is unreachable.
 

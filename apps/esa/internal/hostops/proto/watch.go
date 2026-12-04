@@ -15,7 +15,17 @@ const (
 	GapWatchKeys       = "authorized keys"
 	GapWatchStartup    = "startup items"
 	GapWatchCompose    = "compose files"
+	GapWatchEvents     = "container events"
 )
+
+// GoneContainer is a container Docker created since the last check that
+// is already gone. Docker's event log names its image and nothing about
+// its settings, so this is partial evidence.
+type GoneContainer struct {
+	Name      string    `json:"name"`
+	Image     string    `json:"image"`
+	CreatedAt time.Time `json:"createdAt"`
+}
 
 // Codes of a ComposeIssue.
 const (
@@ -79,6 +89,15 @@ type WatchReport struct {
 	// how many files were read.
 	Compose      []ComposeIssue `json:"compose"`
 	ComposeFiles int            `json:"composeFiles"`
+	// Gone are containers that were created and removed since the time
+	// the caller asked from. Docker keeps only its most recent events and
+	// forgets them when it restarts, so an empty list is not proof.
+	Gone []GoneContainer `json:"gone,omitempty"`
+	// SocketsCompared is true from a helper that compares Docker sockets.
+	// An older one sets no StaleSocket, which says nothing about them.
+	SocketsCompared bool `json:"socketsCompared,omitempty"`
+	// Events is true when Docker's events were asked for and read.
+	Events bool `json:"events,omitempty"`
 	// Gaps names the parts that were not read.
 	Gaps []string `json:"gaps"`
 }
@@ -104,6 +123,14 @@ type WatchContainer struct {
 	HostMounts []string `json:"hostMounts,omitempty"`
 	// Devices are host disks and memory devices handed to the container.
 	Devices []string `json:"devices,omitempty"`
+	// StaleSocket is true when the container has the Docker socket
+	// mounted and sees an older one than the host has now. Docker made a
+	// new socket, usually in an upgrade, and the container kept the dead
+	// one: it runs and cannot reach Docker.
+	StaleSocket bool `json:"staleSocket,omitempty"`
+	// SocketUnknown is true when that comparison could not be made this
+	// time. It says nothing either way.
+	SocketUnknown bool `json:"socketUnknown,omitempty"`
 	// Ports are the published ports, as "address:port/proto".
 	Ports []string `json:"ports,omitempty"`
 	// SecretEnv lists which of WatchedEnv are set to a non-empty value.

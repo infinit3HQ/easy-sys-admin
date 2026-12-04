@@ -594,7 +594,7 @@ func parseAuthorizedKeys(r io.Reader) (out []proto.AuthorizedKey, bad bool) {
 		from, hasCommand := keyRestrictions(options)
 		out = append(out, proto.AuthorizedKey{
 			Type: pub.Type(), Fingerprint: ssh.FingerprintSHA256(pub), Comment: comment,
-			From: from, HasCommand: hasCommand,
+			From: from, HasCommand: hasCommand, Limiting: limitingOptions(options),
 		})
 	}
 	if sc.Err() != nil {
@@ -605,6 +605,20 @@ func parseAuthorizedKeys(r io.Reader) (out []proto.AuthorizedKey, bad bool) {
 
 // keyRestrictions reads from= and whether a command= is set. The command
 // text is dropped.
+// limitingOptions reports whether a key line carries an option that limits
+// what a session may forward or open. None of them stops a command.
+func limitingOptions(options []string) bool {
+	for _, o := range options {
+		name, _, _ := strings.Cut(strings.ToLower(o), "=")
+		switch name {
+		case "restrict", "permitopen", "permitlisten", "no-pty", "no-port-forwarding", "no-agent-forwarding",
+			"no-x11-forwarding", "no-user-rc", "port-forwarding", "tunnel":
+			return true
+		}
+	}
+	return false
+}
+
 func keyRestrictions(options []string) (from string, hasCommand bool) {
 	var froms []string
 	for _, o := range options {
