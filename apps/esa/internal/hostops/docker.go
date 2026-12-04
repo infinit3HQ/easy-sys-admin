@@ -3,12 +3,14 @@ package hostops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -238,4 +240,51 @@ func (d *DockerClient) containerAction(ctx context.Context, id, action string) e
 		q.Set("t", "30")
 	}
 	return d.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/"+action, q, nil)
+}
+
+// dockerEvent is one line of Docker's event stream.
+type dockerEvent struct {
+	Action string `json:"Action"`
+	Time   int64  `json:"time"`
+	Actor  struct {
+		ID         string            `json:"ID"`
+		Attributes map[string]string `json:"Attributes"`
+	} `json:"Actor"`
+}
+
+// containerEvents reads the container create events between two times.
+// With an end time Docker sends what it still has and closes the stream.
+func (d *DockerClient) containerEvents(ctx context.Context, since, until int64) ([]dockerEvent, error) {
+	q := url.Values{
+		"since":   {strconv.FormatInt(since, 10)},
+		"until":   {strconv.FormatInt(until, 10)},
+		"filters": {`{"type":["container"],"event":["create"]}`},
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/events?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("docker events: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("docker events: %s", resp.Status)
+	}
+	var out []dockerEvent
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 4<<20))
+	for len(out) < 5000 {
+		var e dockerEvent
+		if err := dec.Decode(&e); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return out, fmt.Errorf("docker events: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }

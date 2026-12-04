@@ -232,6 +232,8 @@ func incidentNextStep(kind string) string {
 		return "Read the vulnerability scan. An exception is not a fix, and a known-exploited match stays listed."
 	case string(AlertRiskyService):
 		return "Bind it to a private address, set its shared secret, or close the port. esa cannot see a cloud firewall in front of it. While this is open, esa will not reboot the server."
+	case string(AlertDefence):
+		return "This looks like protection and is not working. Fix what the notice names, or accept it as a risk if it is meant to be this way. esa changes nothing on the server for it."
 	case string(AlertRiskyContainer):
 		return "Check who started the container. One that is privileged or mounts the host can change any file on the server, including root's SSH keys."
 	case string(AlertUnknownLogin):

@@ -148,10 +148,26 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 - MCP is read only until an owner turns on "Allow MCP to make changes". The control plane refuses changes with `mcp_read_only`, also when an MCP token calls `/api` directly, and on a shared server it checks the owning organization's setting too. Tested in `fleet/mcp_test.go`, `fleet/sharing_test.go`, and `api/mcp_test.go`. The Organization page and token form were not checked in a browser in this change.
 - Deploy through GitHub Actions to a self-hosted runner, with secrets in the `production` environment.
 
+### Defences check
+
+- The helper's `defences` action is tested against a fixture directory and canned program output (`hostops/defences_test.go`): it finds a key with limiting options and no forced command, a rules file that fails its test, drift between saved and live `INPUT` rules, a CrowdSec source with no reads, a stale bouncer, a missing `DOCKER-USER` rule, fail2ban with no jail, a package with no source, a source for another release, a logrotate error, and an unclaimed Portainer. It returns no rule text and no log path from an error, runs only listings and dry runs, and names what it could not parse as a gap.
+- The control plane runs it once an hour, opens `defence` alerts, and opens a critical `risky_service` alert for an unclaimed setup page (`fleet/defences_test.go`). A report that could not read a part, and an unreachable server, resolve nothing. A complete clean report resolves.
+- Saved firewall rules that will not load, and an unclaimed setup page, block esa's own reboot until fixed or accepted as a risk (`TestDefenceFindingsAlertBlockARebootAndResolve`).
+- A ban on the address esa connects from, or on another server enrolled by address, is a finding (`TestSummarizeDefences`, `TestOwnAddressesAreTheCallerAndServersEnrolledByAddress`).
+- A container holding a Docker socket that Docker has replaced is a finding from the watch check (`TestAStaleSocketIsADefenceFinding`).
+- The first short-lived container from an image opens one notice, after a silent first read (`TestAContainerThatCameAndWentIsReportedOncePerImage`).
+- The CPU alert names the busiest process, its parent, and its age (`TestTheCPUAlertNamesTheBusiestProcess`).
+- Missing data clears nothing: a damaged stored summary, a socket that could not be compared, a held firewall lock, a 404 from something that is not Portainer, and a detector that just started are each tested (`TestASummaryThatCannotBeReadResolvesNothing`, `TestDefencesDoNotGuess`).
+- The hourly call runs in the background. That path, and two overlapping calls for one server, are not covered by a test. `ssh-dispatch` passing the caller address is tested as a function (`TestWithCallerUsesTheAddressSSHDSaw`), not through a real sshd.
+- None of this has run on a real server. The CrowdSec, fail2ban, and dnf output formats are written from their documentation.
+
 ## Known gaps
 
+- The defences check knows one setup page (Portainer), compares only the IPv4 `INPUT` chain of iptables files, does not match a banned range against your addresses, and does not look up servers enrolled by name.
+- An unreachable server is not reported as "possibly banned by its own blocker". The self-ban finding appears only while esa can still log in.
+
 - Following logs live.
-- The watch check polls. A container that starts and is removed within 5 minutes is not seen, and neither are outbound connections or which files a session reads.
+- The watch check polls. A container that starts and is removed within 5 minutes is seen only through Docker's event log, by image name, and not at all after Docker restarts. Outbound connections and which files a session reads are not seen.
 - The compose check reads one file at a time. It does not follow `extends` or `include`, does not read env files, reads only files owned by users who can act as root, and finds idle files only in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories, one level deep.
 - The watch check goes by bind addresses. It cannot see a cloud firewall, so a port closed upstream is still reported until its notice is accepted as a risk.
 - A configurable poll interval (fixed at 1 minute).

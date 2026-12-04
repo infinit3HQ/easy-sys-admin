@@ -787,12 +787,12 @@ func TestAPendingCriticalFindingBlocksAReboot(t *testing.T) {
 
 func TestWatchArgsSendTheCursorOnlyToAHelperThatTakesIt(t *testing.T) {
 	through := time.Unix(1796300000, 0)
-	old := watchArgs([]string{"watch"}, through, through.Add(time.Minute))
+	old := watchArgs([]string{"watch"}, through, time.Time{}, through.Add(time.Minute))
 	if slices.Contains(old, "--logins-after") {
 		t.Errorf("an older helper was sent a flag it refuses: %v", old)
 	}
-	cur := watchArgs(proto.Capabilities(), through, through.Add(time.Minute))
-	if !slices.Contains(cur, "--logins-after") || cur[len(cur)-1] != "1796300000" {
+	cur := watchArgs(proto.Capabilities(), through, time.Time{}, through.Add(time.Minute))
+	if !slices.Contains(cur, "--logins-after") || !slices.Contains(cur, "1796300000") || !slices.Contains(cur, "--events-since") {
 		t.Errorf("args %v", cur)
 	}
 }

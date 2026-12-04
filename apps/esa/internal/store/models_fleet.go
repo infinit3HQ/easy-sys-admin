@@ -228,6 +228,9 @@ type ServerWatch struct {
 	Summary     JSON  `gorm:"type:jsonb"`
 	Known       JSON  `gorm:"type:jsonb"`
 	AttemptedAt *time.Time
+	// Defences is the last hourly defences check, and DefencesAt its last try.
+	Defences   JSON `gorm:"type:jsonb"`
+	DefencesAt *time.Time
 
 	Server Server `gorm:"constraint:OnDelete:CASCADE"`
 }

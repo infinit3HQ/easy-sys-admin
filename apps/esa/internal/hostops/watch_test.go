@@ -107,7 +107,7 @@ tcp LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:(("docker-proxy",pid=4,fd=4))`,
 
 func TestWatchReportsWhatLetsAContainerTakeTheHost(t *testing.T) {
 	h := watchFixture(t)
-	rep, err := h.Watch(context.Background(), 20, 0)
+	rep, err := h.Watch(context.Background(), 20, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestWatchReportsWhatLetsAContainerTakeTheHost(t *testing.T) {
 
 func TestWatchListsSocketsLoginsKeysAndStartupItems(t *testing.T) {
 	h := watchFixture(t)
-	rep, err := h.Watch(context.Background(), 20, 0)
+	rep, err := h.Watch(context.Background(), 20, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestWatchSeesANewAndAChangedStartupFile(t *testing.T) {
 
 func TestWatchNamesWhatItCouldNotRead(t *testing.T) {
 	h := &Host{Root: t.TempDir(), Run: failRunner{}, Docker: NewDockerClient(filepath.Join(t.TempDir(), "none.sock"))}
-	rep, err := h.Watch(context.Background(), 15, 0)
+	rep, err := h.Watch(context.Background(), 15, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestWatchNamesWhatItCouldNotRead(t *testing.T) {
 func TestWatchMarksAContainerDockerDidNotDescribe(t *testing.T) {
 	h := watchFixture(t)
 	h.Docker = watchDocker(t, []map[string]any{{"Id": rogueID, "Names": []string{"/x"}, "State": "running", "Labels": map[string]string{}}}, nil)
-	rep, err := h.Watch(context.Background(), 20, 0)
+	rep, err := h.Watch(context.Background(), 20, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestWatchMarksAContainerDockerDidNotDescribe(t *testing.T) {
 func TestWatchRefusesAWindowOutOfRange(t *testing.T) {
 	h := watchFixture(t)
 	for _, n := range []int{0, -5, WatchMaxWindow + 1} {
-		if _, err := h.Watch(context.Background(), n, 0); err == nil {
+		if _, err := h.Watch(context.Background(), n, 0, 0); err == nil {
 			t.Errorf("window %d was accepted", n)
 		}
 	}
@@ -467,7 +467,7 @@ func TestAnUndescribedContainerIsNotASocketGap(t *testing.T) {
 	h.Docker = watchDocker(t, []map[string]any{
 		{"Id": plainID, "Names": []string{"/web"}, "Image": "nginx", "State": "running", "Created": 1790000000, "Labels": map[string]string{}},
 	}, map[string]map[string]any{})
-	rep, err := h.Watch(context.Background(), 20, 0)
+	rep, err := h.Watch(context.Background(), 20, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

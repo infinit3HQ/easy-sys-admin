@@ -49,6 +49,7 @@ export type RunServer = Schemas['RunServer']
 
 export type Alert = Schemas['Alert']
 export type AlertRule = Schemas['AlertRule']
+export type DefenceSummary = Schemas['DefenceSummary']
 export type ChannelKind = Schemas['ChannelKind']
 export type ChannelConfig = Schemas['ChannelConfig']
 export type Channel = Schemas['Channel']

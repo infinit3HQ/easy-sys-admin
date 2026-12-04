@@ -98,9 +98,11 @@ type Status struct {
 
 	CPUCount   int     `json:"cpuCount"`
 	CPUPercent float64 `json:"cpuPercent"`
-	Load1      float64 `json:"load1"`
-	Load5      float64 `json:"load5"`
-	Load15     float64 `json:"load15"`
+	// TopProcess is the process that used the most CPU during the sample.
+	TopProcess *TopProcess `json:"topProcess,omitempty"`
+	Load1      float64     `json:"load1"`
+	Load5      float64     `json:"load5"`
+	Load15     float64     `json:"load15"`
 
 	MemTotal     uint64 `json:"memTotal"`
 	MemUsed      uint64 `json:"memUsed"`
@@ -151,4 +153,14 @@ type DockerSummary struct {
 	BuildCacheBytes int64 `json:"buildCacheBytes"`
 	VolumesBytes    int64 `json:"volumesBytes"`
 	ContainersBytes int64 `json:"containersBytes"`
+}
+
+// TopProcess names the busiest process. Name is the kernel's short name
+// for it, never its command line, which can hold a secret.
+type TopProcess struct {
+	PID        int     `json:"pid"`
+	Name       string  `json:"name"`
+	Parent     string  `json:"parent,omitempty"`
+	CPUPercent float64 `json:"cpuPercent"`
+	AgeSeconds int64   `json:"ageSeconds"`
 }

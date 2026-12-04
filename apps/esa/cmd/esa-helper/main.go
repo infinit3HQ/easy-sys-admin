@@ -31,7 +31,8 @@ read actions:
   version | status | updates [--refresh] | upgrade-precheck | upgrade-status --run-id N
   services | containers [--protect a,b] | image-check | logs (--unit U | --container C) [--lines N] [--priority P] [--grep S]
   access | security | jobs | clean --measure [--only ids] [--journal-size 200M]
-  watch [--since-minutes N] [--logins-after UNIX]   containers, sockets, accepted SSH logins, key fingerprints, startup files
+  watch [--since-minutes N] [--logins-after UNIX] [--events-since UNIX]   containers, sockets, accepted SSH logins, key fingerprints, startup files
+  defences                    saved firewall rules, detectors, ban lists, package sources, key options, setup pages
 
 write actions:
   clean --apply [--only buildcache,vscode,journal] [--journal-size 200M]
@@ -124,6 +125,8 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 		keys        = fs.String("keys", "", "")
 		sinceMin    = fs.Int("since-minutes", hostops.WatchDefaultWindow, "")
 		loginsAfter = fs.Int64("logins-after", 0, "")
+		eventsSince = fs.Int64("events-since", 0, "")
+		caller      = fs.String("caller", "", "")
 	)
 	if err := fs.Parse(args); err != nil {
 		return nil, &hostops.BadRequestError{Reason: err.Error()}
@@ -193,7 +196,9 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 	case "jobs":
 		return h.Jobs(ctx)
 	case "watch":
-		return h.Watch(ctx, *sinceMin, *loginsAfter)
+		return h.Watch(ctx, *sinceMin, *loginsAfter, *eventsSince)
+	case "defences":
+		return h.Defences(ctx, *caller)
 	case "recovery":
 		return h.Recovery(ctx)
 	case "inventory":

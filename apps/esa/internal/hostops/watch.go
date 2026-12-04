@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +28,7 @@ const (
 
 	watchMaxContainers = 300
 	watchMaxLogins     = 500
+	watchMaxGone       = 100
 	// watchInspectBudget is how long one report spends describing
 	// containers.
 	watchInspectBudget = 25 * time.Second
@@ -42,12 +44,15 @@ const (
 //
 // loginsAfter is a Unix time. Logins at or before it are left out, so a
 // caller that was given a cut list can ask for the rest. Zero leaves none out.
-func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter int64) (proto.WatchReport, error) {
+//
+// eventsSince is a Unix time. Docker's events from then on are read for
+// containers that came and went. Zero skips that.
+func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter, eventsSince int64) (proto.WatchReport, error) {
 	if sinceMinutes < 1 || sinceMinutes > WatchMaxWindow {
 		return proto.WatchReport{}, &BadRequestError{Reason: "--since-minutes must be between 1 and " + strconv.Itoa(WatchMaxWindow)}
 	}
-	if loginsAfter < 0 {
-		return proto.WatchReport{}, &BadRequestError{Reason: "--logins-after must not be negative"}
+	if loginsAfter < 0 || eventsSince < 0 {
+		return proto.WatchReport{}, &BadRequestError{Reason: "--logins-after and --events-since must not be negative"}
 	}
 	rep := proto.WatchReport{
 		Revision: proto.WatchRevision, BootTime: h.bootTime(), LoginWindow: sinceMinutes,
@@ -65,6 +70,13 @@ func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter int64) (
 			composeListed = false
 		} else {
 			composeFrom = list
+			if eventsSince > 0 {
+				gone, err := h.goneContainers(ctx, list, eventsSince)
+				rep.Gone, rep.Events = gone, err == nil
+				if err != nil {
+					rep.Gaps = addGap(rep.Gaps, proto.GapWatchEvents)
+				}
+			}
 			pubs = publicationsFrom(list)
 			var complete bool
 			rep.Containers, complete = h.watchContainers(ctx, list)
@@ -141,6 +153,9 @@ func (h *Host) bootTime() time.Time {
 // decides whether it can reach the host. Env is read only to test the
 // names in proto.WatchedEnv and is never returned.
 type dockerWatchInspect struct {
+	State struct {
+		Pid int `json:"Pid"`
+	} `json:"State"`
 	Config struct {
 		Image string   `json:"Image"`
 		Env   []string `json:"Env"`
@@ -150,6 +165,7 @@ type dockerWatchInspect struct {
 		NetworkMode string   `json:"NetworkMode"`
 		PidMode     string   `json:"PidMode"`
 		CapAdd      []string `json:"CapAdd"`
+		Binds       []string `json:"Binds"`
 		Devices     []struct {
 			PathOnHost string `json:"PathOnHost"`
 		} `json:"Devices"`
@@ -299,6 +315,11 @@ func (h *Host) watchContainers(ctx context.Context, list []dockerContainer) (out
 			if m.Type != "bind" || !sensitiveMount(m.Source) {
 				continue
 			}
+			if c.State == "running" && strings.HasSuffix(path.Clean(m.Source), "docker.sock") {
+				stale, known := h.staleSocket(ins.State.Pid, m.Source, m.Destination)
+				wc.StaleSocket = wc.StaleSocket || stale
+				wc.SocketUnknown = wc.SocketUnknown || !known
+			}
 			entry := trimTo(path.Clean(m.Source), 200) + ":" + trimTo(m.Destination, 200)
 			if !m.RW {
 				entry += ":ro"
@@ -319,6 +340,102 @@ func (h *Host) watchContainers(ctx context.Context, list []dockerContainer) (out
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, complete
+}
+
+// staleSocket reports whether the socket a container sees at dest is a
+// different file than the host has at source now. Both are looked at from
+// the host, through the container's root under /proc, and only compared.
+// known is false when either could not be looked at.
+func (h *Host) staleSocket(pid int, source, dest string) (stale, known bool) {
+	if pid <= 0 {
+		return false, false
+	}
+	host, err := os.Lstat(h.path(path.Clean(source)))
+	if err != nil {
+		return false, false
+	}
+	inside, err := lstatInRoot(h.path("/proc/"+strconv.Itoa(pid)+"/root"), dest)
+	if err != nil {
+		return false, false
+	}
+	return !os.SameFile(host, inside), true
+}
+
+// lstatInRoot looks at p the way a process whose root is root would see
+// it. A link is followed inside root: an absolute one starts again at
+// root, not at the host's own root, which is where the kernel would take
+// it when the path is walked from outside.
+func lstatInRoot(root, p string) (os.FileInfo, error) {
+	todo := strings.Split(path.Clean("/"+p), "/")
+	var cur []string
+	for hops := 0; len(todo) > 0; {
+		c := todo[0]
+		todo = todo[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			if len(cur) > 0 {
+				cur = cur[:len(cur)-1]
+			}
+			continue
+		}
+		full := filepath.Join(root, filepath.Join(cur...), c)
+		fi, err := os.Lstat(full)
+		if err != nil {
+			return nil, err
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			if len(todo) == 0 {
+				return fi, nil
+			}
+			cur = append(cur, c)
+			continue
+		}
+		if hops++; hops > 20 {
+			return nil, errors.New("too many links")
+		}
+		target, err := os.Readlink(full)
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(target, "/") {
+			cur = nil
+		}
+		todo = append(strings.Split(target, "/"), todo...)
+	}
+	return os.Lstat(filepath.Join(root, filepath.Join(cur...)))
+}
+
+// goneContainers reads Docker's events since a time and returns the
+// containers that were created and are no longer listed.
+func (h *Host) goneContainers(ctx context.Context, list []dockerContainer, since int64) ([]proto.GoneContainer, error) {
+	events, err := h.Docker.containerEvents(ctx, since, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	// List again: a container created after the first list is in the
+	// events and not in that list, and it is not gone.
+	now, err := h.Docker.containers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, c := range append(list, now...) {
+		have[c.ID] = true
+	}
+	var out []proto.GoneContainer
+	seen := map[string]bool{}
+	for _, e := range events {
+		if e.Action != "create" || have[e.Actor.ID] || seen[e.Actor.ID] || len(out) >= watchMaxGone {
+			continue
+		}
+		seen[e.Actor.ID] = true
+		out = append(out, proto.GoneContainer{
+			Name: trimTo(e.Actor.Attributes["name"], 100), Image: trimTo(e.Actor.Attributes["image"], 200), CreatedAt: time.Unix(e.Time, 0).UTC(),
+		})
+	}
+	return out, nil
 }
 
 // setEnvNames returns which watched names have a non-empty value. The

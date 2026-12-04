@@ -36,7 +36,7 @@ func TestHelperGaps(t *testing.T) {
 
 func TestServerViewListsMissingHelperActions(t *testing.T) {
 	v := toView(store.Server{Name: "old", ProtectedContainers: store.JSON("[]")}, store.ServerState{}, false)
-	if !slices.Equal(v.HelperMissing, []string{"recovery", "inventory", "set-control-key", "watch", proto.FeatureUpgradeAllow, proto.FeatureUpgradeIdempotent, proto.FeatureRPMUpdates, proto.FeatureWatchLoginsAfter}) {
+	if !slices.Equal(v.HelperMissing, []string{"recovery", "inventory", "set-control-key", "watch", "defences", proto.FeatureUpgradeAllow, proto.FeatureUpgradeIdempotent, proto.FeatureRPMUpdates, proto.FeatureWatchLoginsAfter, proto.FeatureWatchEvents}) {
 		t.Fatalf("missing: %v", v.HelperMissing)
 	}
 	now := time.Now()

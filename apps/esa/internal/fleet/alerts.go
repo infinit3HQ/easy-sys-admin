@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -19,6 +20,7 @@ const (
 	AlertDisk           AlertKind = "disk"
 	AlertInode          AlertKind = "inode"
 	AlertMemory         AlertKind = "memory"
+	AlertCPU            AlertKind = "cpu"
 	AlertUnreachable    AlertKind = "unreachable"
 	AlertFailedUnit     AlertKind = "failed_unit"
 	AlertContainer      AlertKind = "container"
@@ -35,6 +37,9 @@ const (
 	AlertRiskyContainer AlertKind = "risky_container"
 	AlertUnknownLogin   AlertKind = "unknown_login"
 	AlertStartupItem    AlertKind = "startup_item"
+	// AlertDefence is a defence that looks fine and is not working
+	// (defences.go).
+	AlertDefence AlertKind = "defence"
 )
 
 // defaultRules are created for every account on first use.
@@ -42,6 +47,7 @@ var defaultRules = []store.AlertRule{
 	{Kind: string(AlertDisk), Threshold: 85},
 	{Kind: string(AlertInode), Threshold: 85},
 	{Kind: string(AlertMemory), Threshold: 90, ForMinutes: 10},
+	{Kind: string(AlertCPU), Threshold: 90, ForMinutes: 10},
 	{Kind: string(AlertUnreachable), ForMinutes: 3},
 	{Kind: string(AlertFailedUnit)},
 	{Kind: string(AlertContainer), ForMinutes: 5},
@@ -57,6 +63,7 @@ var defaultRules = []store.AlertRule{
 	{Kind: string(AlertRiskyContainer)},
 	{Kind: string(AlertUnknownLogin)},
 	{Kind: string(AlertStartupItem)},
+	{Kind: string(AlertDefence)},
 }
 
 func (s *Service) rules(ctx context.Context, accountID int64) (map[AlertKind]store.AlertRule, error) {
@@ -124,15 +131,34 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 	// A risky service resolves only when a current, complete watch check no
 	// longer sees it. Without one, its alerts are left as they are.
 	servicesObserved := false
-	if watch, ok := s.watchSummary(ctx, srv.ID); ok && !blind[AlertRiskyService] {
+	watch, watchRead := s.watchSummary(ctx, srv.ID)
+	if watchRead && !blind[AlertRiskyService] {
 		conds = append(conds, watchConditions(srv.Name, watch, rules[AlertRiskyService])...)
 		servicesObserved = watch.servicesObserved(s.now())
+	}
+	// These are the last known findings. A check that could not read a
+	// part kept its findings, so one that is gone was seen to be gone.
+	// A summary that cannot be loaded says nothing, and resolves nothing.
+	def, _, defencesRead := s.loadDefences(ctx, srv.ID)
+	if !blind[AlertRiskyService] {
+		conds = append(conds, defenceConditions(srv.Name, watch, def, rules)...)
 	}
 	s.reconcile(ctx, srv.AccountID, &srv.ID, rules, conds, func(k AlertKind, subject string, present bool) bool {
 		return k != AlertCertExpiry && k != AlertRunFailed && !blind[k] && (k != AlertSecurityUpdate || securityObserved) &&
 			(k != AlertExposure || present || exposureObserved(exposure, subject)) &&
-			(k != AlertRiskyService || present || servicesObserved)
+			(k != AlertDefence || present || ownsDefence(subject, watchRead, defencesRead)) &&
+			(k != AlertRiskyService || present || ownsRiskyService(subject, servicesObserved, defencesRead))
 	})
+}
+
+// ownsRiskyService reports whether a risky service that is no longer
+// seen may resolve. An unclaimed setup page comes from the defences
+// check, the rest from a current, complete watch check.
+func ownsRiskyService(subject string, servicesObserved, defencesRead bool) bool {
+	if strings.HasPrefix(subject, unclaimedSubjectPrefix) {
+		return defencesRead
+	}
+	return servicesObserved
 }
 
 // blindKinds are the security alert kinds this check could not judge: the
@@ -142,7 +168,7 @@ func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *s
 func blindKinds(st *store.ServerState) map[AlertKind]bool {
 	blind := map[AlertKind]bool{}
 	if st.HostKeyMismatch || st.Status == string(StatusUnreachable) || len(st.Snapshot) == 0 {
-		blind[AlertSecurityUpdate], blind[AlertExposure], blind[AlertRiskyService] = true, true, true
+		blind[AlertSecurityUpdate], blind[AlertExposure], blind[AlertRiskyService], blind[AlertDefence] = true, true, true, true
 		return blind
 	}
 	var ex Exposure
@@ -184,6 +210,9 @@ func serverConditions(srv store.Server, st *store.ServerState, rules map[AlertKi
 	}
 	if p := pct(snap.MemUsed, snap.MemTotal); p >= rules[AlertMemory].Threshold {
 		add(AlertMemory, "", severityFor(p, 97), fmt.Sprintf("memory is %.0f%% used", p))
+	}
+	if t := rules[AlertCPU].Threshold; t > 0 && snap.CPUPercent >= t {
+		add(AlertCPU, "", severityFor(snap.CPUPercent, 99), cpuMessage(snap))
 	}
 	for _, u := range snap.FailedUnits {
 		add(AlertFailedUnit, u, "warning", "systemd unit "+u+" failed")
@@ -284,7 +313,7 @@ func (s *Service) reconcile(ctx context.Context, accountID int64, serverID *int6
 			updates["fired_at"] = now
 			updates["notified"] = true
 			al.Message, al.Severity = c.message, c.severity
-			if AlertKind(al.Kind) != AlertRiskyService {
+			if k := AlertKind(al.Kind); k != AlertRiskyService && k != AlertDefence {
 				// A risky service got its notice when it was first seen.
 				// Opening it again here would undo a person's review.
 				s.noteSecurityIncident(ctx, accountID, al)
@@ -311,7 +340,7 @@ func (s *Service) reconcile(ctx context.Context, accountID int64, serverID *int6
 		// A risky service blocks a reboot from the moment it is seen, so
 		// its notice opens now, where a person can accept it as a risk.
 		// The notification still waits for the rule's delay.
-		if al.FiredAt != nil || c.kind == AlertRiskyService {
+		if al.FiredAt != nil || c.kind == AlertRiskyService || c.kind == AlertDefence {
 			s.noteSecurityIncident(ctx, accountID, &al)
 		}
 		if al.FiredAt != nil {
@@ -333,7 +362,7 @@ func (s *Service) noteSecurityIncident(ctx context.Context, accountID int64, al 
 		return
 	}
 	switch AlertKind(al.Kind) {
-	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService:
+	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService, AlertDefence:
 		s.openIncident(ctx, accountID, *al.ServerID, al.Kind, al.Subject, al.Message, true)
 	}
 }
@@ -345,7 +374,7 @@ func (s *Service) resolveSecurityIncident(ctx context.Context, accountID int64, 
 		return
 	}
 	switch AlertKind(al.Kind) {
-	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService:
+	case AlertHostKey, AlertSecurityUpdate, AlertExposure, AlertRiskyService, AlertDefence:
 		s.resolveIncident(ctx, accountID, *al.ServerID, al.Kind, al.Subject)
 	}
 }
@@ -378,4 +407,22 @@ func (s *Service) alertRunFailed(ctx context.Context, run store.Run) {
 	s.db.WithContext(ctx).Omit(clause.Associations).Create(&al)
 	s.notify(ctx, run.AccountID, Message{Title: al.Message, Body: al.Message, Severity: "warning",
 		Kind: al.Kind, URL: s.publicURL.JoinPath("/app/runs", strconv.FormatInt(run.ID, 10)).String()})
+}
+
+// cpuMessage says how busy the CPU is and which process is behind it, so
+// the alert answers "what is it" without a login.
+func cpuMessage(snap proto.Status) string {
+	msg := fmt.Sprintf("CPU is %.0f%% busy", snap.CPUPercent)
+	t := snap.TopProcess
+	if t == nil || t.Name == "" {
+		return msg
+	}
+	msg += fmt.Sprintf(". The busiest process is %s (PID %d, %.0f%%", t.Name, t.PID, t.CPUPercent)
+	if t.Parent != "" {
+		msg += ", started by " + t.Parent
+	}
+	if t.AgeSeconds > 0 {
+		msg += ", running for " + (time.Duration(t.AgeSeconds) * time.Second).Round(time.Minute).String()
+	}
+	return msg + ")"
 }

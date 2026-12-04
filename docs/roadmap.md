@@ -2,7 +2,7 @@
 
 The implementation roadmap and its supported scopes. [status.md](status.md) records behavior and verification. Update a row in the same change that lands its work. Add a new row when a new requirement is accepted.
 
-Last checked against the code: 18 November 2026, branch `security-watch`.
+Last checked against the code: 4 December 2026, branch `feat/defence-checks`.
 
 ## Rules for every item
 
@@ -35,6 +35,7 @@ All 16 items are implemented in the supported scopes below. This does not mean e
 | G6   | RHEL-family support            | Done for Rocky Linux 9 | RPM inventory, security metadata, approved DNF transactions, signature refusal, version confirmation, and reboot checks. Native ARM64 container verified. Other releases remain unsupported. |
 
 | F8 | Intrusion signals | Done | A read-only watch check every 5 minutes and after a reboot: risky services, containers that can reach the host, SSH logins with an unknown or new key, new startup files, and risky settings in compose files. No automatic response. Not verified on a real server yet. |
+| F9 | Defences that are not working | Done | An hourly read-only check: keys whose options do not stop a command, saved firewall rules that will not load or have drifted, CrowdSec and fail2ban running without reading or enforcing, bans on your own addresses, packages and sources that get no updates, a logrotate error, and an unclaimed Portainer setup page. The watch check adds stale Docker sockets and short-lived containers, and the CPU alert names the busiest process. No automatic response. Not verified on a real server yet. |
 
 ## Completed order and decisions
 
