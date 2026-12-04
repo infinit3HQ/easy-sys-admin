@@ -188,8 +188,12 @@ func (s *Service) noteLogins(ctx context.Context, srv store.Server, rule store.A
 	if keysRead || len(rep.KeyGapUsers) > 0 {
 		seen := make(map[string]time.Time, len(cur))
 		for id, at := range known.KeySeen {
-			// Keep what is known about a login whose files were not read.
-			if user, _, _ := strings.Cut(id, " "); blind(user) {
+			// Keep what is known about a login whose files were not read,
+			// and about a new key that is gone again: a key added, used,
+			// and removed between two checks is still a recent key when
+			// its login is judged.
+			user, _, _ := strings.Cut(id, " ")
+			if blind(user) || (!at.IsZero() && now.Sub(at) < recentKeyWindow) {
 				seen[id] = at
 			}
 		}

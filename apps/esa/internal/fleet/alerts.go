@@ -284,7 +284,11 @@ func (s *Service) reconcile(ctx context.Context, accountID int64, serverID *int6
 			updates["fired_at"] = now
 			updates["notified"] = true
 			al.Message, al.Severity = c.message, c.severity
-			s.noteSecurityIncident(ctx, accountID, al)
+			if AlertKind(al.Kind) != AlertRiskyService {
+				// A risky service got its notice when it was first seen.
+				// Opening it again here would undo a person's review.
+				s.noteSecurityIncident(ctx, accountID, al)
+			}
 			s.notify(ctx, accountID, s.alertMessage(al, c.message, false))
 		}
 		s.db.WithContext(ctx).Model(al).Updates(updates)
@@ -304,8 +308,13 @@ func (s *Service) reconcile(ctx context.Context, accountID int64, serverID *int6
 			s.log.Error("open alert", "err", err)
 			continue
 		}
-		if al.FiredAt != nil {
+		// A risky service blocks a reboot from the moment it is seen, so
+		// its notice opens now, where a person can accept it as a risk.
+		// The notification still waits for the rule's delay.
+		if al.FiredAt != nil || c.kind == AlertRiskyService {
 			s.noteSecurityIncident(ctx, accountID, &al)
+		}
+		if al.FiredAt != nil {
 			s.notify(ctx, accountID, s.alertMessage(&al, c.message, false))
 		}
 	}

@@ -36,9 +36,15 @@ const (
 // Watch reads the signs of a break-in: containers that can take over the
 // host, sockets, accepted SSH logins, key fingerprints, and startup files.
 // It changes nothing. A part it cannot read is named in Gaps.
-func (h *Host) Watch(ctx context.Context, sinceMinutes int) (proto.WatchReport, error) {
+//
+// loginsAfter is a Unix time. Logins at or before it are left out, so a
+// caller that was given a cut list can ask for the rest. Zero leaves none out.
+func (h *Host) Watch(ctx context.Context, sinceMinutes int, loginsAfter int64) (proto.WatchReport, error) {
 	if sinceMinutes < 1 || sinceMinutes > WatchMaxWindow {
 		return proto.WatchReport{}, &BadRequestError{Reason: "--since-minutes must be between 1 and " + strconv.Itoa(WatchMaxWindow)}
+	}
+	if loginsAfter < 0 {
+		return proto.WatchReport{}, &BadRequestError{Reason: "--logins-after must not be negative"}
 	}
 	rep := proto.WatchReport{
 		Revision: proto.WatchRevision, BootTime: h.bootTime(), LoginWindow: sinceMinutes,
@@ -81,7 +87,7 @@ func (h *Host) Watch(ctx context.Context, sinceMinutes int) (proto.WatchReport, 
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchSockets)
 	}
 	rep.ReadAt = time.Now().UTC().Truncate(time.Second)
-	logins, cut, ok := h.sshLogins(ctx, sinceMinutes)
+	logins, cut, ok := h.sshLogins(ctx, sinceMinutes, loginsAfter)
 	rep.Logins, rep.LoginsCut = logins, cut
 	if !ok {
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchLogins)
@@ -331,12 +337,24 @@ var acceptedRe = regexp.MustCompile(`^(\S+) \S+ sshd(?:-session)?(?:\[\d+\])?: A
 // when the journal could not be read, so an empty list is not "no logins".
 // cut is true when the list was too long: the oldest are returned, so the
 // caller can move its cursor forward and ask for the rest.
-func (h *Host) sshLogins(ctx context.Context, minutes int) (logins []proto.SSHLogin, cut, ok bool) {
+func (h *Host) sshLogins(ctx context.Context, minutes int, after int64) (logins []proto.SSHLogin, cut, ok bool) {
 	out, err := h.output(ctx, 30*time.Second, "journalctl", "-u", "ssh", "-u", "sshd", "--since", "-"+strconv.Itoa(minutes)+"min", "-o", "short-iso", "--no-pager")
 	if err != nil {
 		return []proto.SSHLogin{}, false, false
 	}
 	logins = parseAccepted(out)
+	if after > 0 {
+		// Drop what the caller already has before cutting, so a cut list
+		// always starts where the last one stopped.
+		cursor := time.Unix(after, 0)
+		kept := logins[:0]
+		for _, l := range logins {
+			if l.At.After(cursor) {
+				kept = append(kept, l)
+			}
+		}
+		logins = kept
+	}
 	if len(logins) > watchMaxLogins {
 		logins, cut = logins[:watchMaxLogins], true
 	}
