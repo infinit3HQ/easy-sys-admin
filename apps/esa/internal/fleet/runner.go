@@ -602,6 +602,8 @@ func (s *Service) followUpgrade(ctx context.Context, run store.Run, rs *store.Ru
 		s.db.WithContext(ctx).Where("id = ?", rs.ServerID).Take(&srv)
 		if srv.HostsControlPlane {
 			detail["reboot"] = "skipped: this server hosts the control plane"
+		} else if why := s.rebootBlockers(ctx, srv); len(why) > 0 {
+			detail["reboot"] = "skipped: " + rebootRefusal(why)
 		} else if err := s.rebootAndWait(ctx, ep, rs.ServerID); err != nil {
 			s.setRunServer(ctx, rs, "failed", "upgrade succeeded, reboot failed: "+err.Error(), detail, 0)
 			return false
@@ -707,6 +709,10 @@ func (s *Service) runReboot(ctx context.Context, run store.Run, rs *store.RunSer
 		s.setRunServer(ctx, rs, "skipped", "this server hosts the control plane and is never rebooted by a schedule", nil, 0)
 		return true
 	}
+	if why := s.rebootBlockers(ctx, rs.Server); len(why) > 0 {
+		s.setRunServer(ctx, rs, "failed", rebootRefusal(why), nil, 0)
+		return false
+	}
 	ep, unlock, ok := s.begin(ctx, rs)
 	if !ok {
 		return false
@@ -719,6 +725,12 @@ func (s *Service) runReboot(ctx context.Context, run store.Run, rs *store.RunSer
 	s.setRunServer(ctx, rs, "succeeded", "", map[string]any{"reboot": "rebooted"}, 0)
 	s.PollServer(ctx, rs.ServerID)
 	return true
+}
+
+// rebootRefusal says why esa did not reboot a server and what to do.
+func rebootRefusal(why []string) string {
+	return "not rebooted, because a restart would expose it: " + strings.Join(why, "; ") +
+		". Fix it, or accept its notice as a risk with a reason, then run the reboot again"
 }
 
 // rebootAndWait reboots, waits for a new boot time, then checks that every

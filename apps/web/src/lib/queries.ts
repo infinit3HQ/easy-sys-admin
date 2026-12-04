@@ -310,6 +310,17 @@ export const q = {
       queryKey: ['org'],
       queryFn: () => call(api().GET('/org')),
     }),
+  watch: (id: number) =>
+    queryOptions({
+      queryKey: ['watch', id],
+      queryFn: () =>
+        call(
+          api().GET('/servers/{serverId}/watch', {
+            params: { path: { serverId: id } },
+          }),
+        ),
+      refetchInterval: 60000,
+    }),
   reachability: (id: number) =>
     queryOptions({
       queryKey: ['reachability', id],

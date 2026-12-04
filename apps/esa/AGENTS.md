@@ -102,11 +102,13 @@ These are enforced in `hostops` and pinned by `hostops/safety_test.go`. Do not w
 - `container-update` refuses containers not managed by docker compose.
 - `authorized_keys` reading skips FIFOs and symlinks.
 - `set-control-key` writes only `proto.ControlKeyFile`. It takes one or two keys, each the base64 data of an ssh-ed25519 key checked for its wire format, and builds every line with `proto.ControlKeyLine`, so the forced command, `restrict`, and the comment never come from input. It refuses a home, `.ssh`, or key file that is a link, not owned by root, or writable by group or others, and writes through a temporary file in the same directory with `O_EXCL`, fsync, and rename. The outbound agent refuses it.
+- `watch` only reads. It returns fingerprints, paths, and SHA-256 sums, never key material or file contents. It reads a container's environment only to say whether each name in `proto.WatchedEnv` is set, and drops the values. From a compose file it returns the risky settings of a service and the names of variables that hold secrets, never a value or a line of the file. It does not follow links, and it names every part it could not read in `gaps`. Do not add an action that removes a key, stops a container, or blocks an address in response to a finding.
 - `/etc/shadow` is read only to classify a password as locked, empty, or set. The hash is not returned, logged, or stored.
 - An authorized key's `command=` text is not returned. `from=` is. fail2ban jail names are checked before they are passed to `fail2ban-client`. CrowdSec decision addresses are counted and not returned.
 - Sudoers reads are regular files under `/etc/sudoers` and `/etc/sudoers.d` only. No symlink, no FIFO, size capped, and `#include` paths outside that directory are not followed.
 - A server whose host key changed gets no work until someone accepts the new key.
 - Reboot runs started by a schedule skip the server that hosts the control plane. The reboot after an update always skips it.
+- A reboot run, and the reboot after an update, skips a server with an open critical `risky_service` finding (`rebootBlockers`). Only a fix, or a person accepting the notice as a risk, lets it through.
 - A reboot run that comes through MCP is refused in `prepareRun`, also from an approved plan and when the account allows changes through MCP.
 
 ## Tests

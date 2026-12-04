@@ -29,6 +29,7 @@ Paths marked Public do not need a session or a token. The outbound agent sends X
 | Method | Path | Auth | Summary |
 | --- | --- | --- | --- |
 | GET | `/fleet/overview` | Session or token | Every server in the current account with its latest status, worst first |
+| GET | `/servers/{serverId}/watch` | Session or token | The last watch check. Risky services, containers that can reach the host, and what it could not read |
 | GET | `/keys` | Session or token | SSH key fingerprints seen in standard authorized_keys files |
 | PUT | `/keys` | Session or token | Name a fingerprint in this space, or clear the name |
 | GET | `/evidence` | Session or token | Download of the key, update, and exposure evidence this account can see |

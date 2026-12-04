@@ -98,8 +98,12 @@ const (
 	AlertRuleKindNewKey         AlertRuleKind = "new_key"
 	AlertRuleKindNewPort        AlertRuleKind = "new_port"
 	AlertRuleKindRebootRequired AlertRuleKind = "reboot_required"
+	AlertRuleKindRiskyContainer AlertRuleKind = "risky_container"
+	AlertRuleKindRiskyService   AlertRuleKind = "risky_service"
 	AlertRuleKindRunFailed      AlertRuleKind = "run_failed"
 	AlertRuleKindSecurityUpdate AlertRuleKind = "security_update"
+	AlertRuleKindStartupItem    AlertRuleKind = "startup_item"
+	AlertRuleKindUnknownLogin   AlertRuleKind = "unknown_login"
 	AlertRuleKindUnreachable    AlertRuleKind = "unreachable"
 )
 
@@ -128,9 +132,17 @@ func (e AlertRuleKind) Valid() bool {
 		return true
 	case AlertRuleKindRebootRequired:
 		return true
+	case AlertRuleKindRiskyContainer:
+		return true
+	case AlertRuleKindRiskyService:
+		return true
 	case AlertRuleKindRunFailed:
 		return true
 	case AlertRuleKindSecurityUpdate:
+		return true
+	case AlertRuleKindStartupItem:
+		return true
+	case AlertRuleKindUnknownLogin:
 		return true
 	case AlertRuleKindUnreachable:
 		return true
@@ -1376,6 +1388,9 @@ type CleanPolicy struct {
 	// Vscode Remove old VS Code server copies.
 	Vscode bool `json:"vscode"`
 }
+
+// ComposeFinding defines model for ComposeFinding.
+type ComposeFinding = fleet.ComposeFinding
 
 // Container defines model for Container.
 type Container = proto.Container
@@ -2920,6 +2935,15 @@ type VulnExceptionInput struct {
 	Reason   string    `json:"reason"`
 	Until    time.Time `json:"until"`
 }
+
+// WatchContainer defines model for WatchContainer.
+type WatchContainer = fleet.WatchContainer
+
+// WatchFinding defines model for WatchFinding.
+type WatchFinding = fleet.WatchFinding
+
+// WatchSummary defines model for WatchSummary.
+type WatchSummary = fleet.WatchSummary
 
 // AgentToken defines model for AgentToken.
 type AgentToken = string
@@ -4560,6 +4584,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /servers/{serverId}/vuln-exceptions/{exceptionId} (the `DeleteVulnException` operationId).
 	DeleteVulnException(ctx context.Context, serverId ServerId, exceptionId int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetServerWatch The last watch check. Risky services, containers that can reach the host, and what it could not read
+	//
+	// Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+	//
+	// Corresponds with GET /servers/{serverId}/watch (the `GetServerWatch` operationId).
+	GetServerWatch(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSSHKey The public key the control plane logs in to servers with
 	//
@@ -7764,6 +7795,23 @@ func (c *Client) CreateVulnException(ctx context.Context, serverId ServerId, bod
 // Corresponds with DELETE /servers/{serverId}/vuln-exceptions/{exceptionId} (the `DeleteVulnException` operationId).
 func (c *Client) DeleteVulnException(ctx context.Context, serverId ServerId, exceptionId int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteVulnExceptionRequest(c.Server, serverId, exceptionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetServerWatch The last watch check. Risky services, containers that can reach the host, and what it could not read
+//
+// Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+//
+// Corresponds with GET /servers/{serverId}/watch (the `GetServerWatch` operationId).
+func (c *Client) GetServerWatch(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetServerWatchRequest(c.Server, serverId)
 	if err != nil {
 		return nil, err
 	}
@@ -13416,6 +13464,40 @@ func NewDeleteVulnExceptionRequest(server string, serverId ServerId, exceptionId
 	return req, nil
 }
 
+// NewGetServerWatchRequest constructs an http.Request for the GetServerWatch method
+func NewGetServerWatchRequest(server string, serverId ServerId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "serverId", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/servers/%s/watch", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetSSHKeyRequest constructs an http.Request for the GetSSHKey method
 func NewGetSSHKeyRequest(server string) (*http.Request, error) {
 	var err error
@@ -15239,6 +15321,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /servers/{serverId}/vuln-exceptions/{exceptionId} (the `DeleteVulnException` operationId).
 	DeleteVulnExceptionWithResponse(ctx context.Context, serverId ServerId, exceptionId int64, reqEditors ...RequestEditorFn) (*DeleteVulnExceptionResponse, error)
+
+	// GetServerWatchWithResponse The last watch check. Risky services, containers that can reach the host, and what it could not read
+	//
+	// Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /servers/{serverId}/watch (the `GetServerWatch` operationId).
+	GetServerWatchWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*GetServerWatchResponse, error)
 
 	// GetSSHKeyWithResponse The public key the control plane logs in to servers with
 	//
@@ -21672,6 +21763,54 @@ func (r DeleteVulnExceptionResponse) ContentType() string {
 	return ""
 }
 
+type GetServerWatchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WatchSummary
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetServerWatchResponse) GetJSON200() *WatchSummary {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetServerWatchResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetServerWatchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetServerWatchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetServerWatchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetServerWatchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSSHKeyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -24735,6 +24874,21 @@ func (c *ClientWithResponses) DeleteVulnExceptionWithResponse(ctx context.Contex
 		return nil, err
 	}
 	return ParseDeleteVulnExceptionResponse(rsp)
+}
+
+// GetServerWatchWithResponse The last watch check. Risky services, containers that can reach the host, and what it could not read
+//
+// Read from the control plane. It does not call the server. The check runs every 5 minutes and right after a reboot.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /servers/{serverId}/watch (the `GetServerWatch` operationId).
+func (c *ClientWithResponses) GetServerWatchWithResponse(ctx context.Context, serverId ServerId, reqEditors ...RequestEditorFn) (*GetServerWatchResponse, error) {
+	rsp, err := c.GetServerWatch(ctx, serverId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetServerWatchResponse(rsp)
 }
 
 // GetSSHKeyWithResponse The public key the control plane logs in to servers with
@@ -29305,6 +29459,39 @@ func ParseDeleteVulnExceptionResponse(rsp *http.Response) (*DeleteVulnExceptionR
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetServerWatchResponse parses an HTTP response from a GetServerWatchWithResponse call
+func ParseGetServerWatchResponse(rsp *http.Response) (*GetServerWatchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetServerWatchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WatchSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error

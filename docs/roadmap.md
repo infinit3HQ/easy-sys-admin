@@ -14,7 +14,7 @@ Last checked against the code: 18 November 2026, branch `security-watch`.
 
 ## Status
 
-All 15 items are implemented in the supported scopes below. This does not mean every Linux release, historical binary, or production deployment has been tested. [status.md](status.md) and [development.md](development.md) record the verification and limits.
+All 16 items are implemented in the supported scopes below. This does not mean every Linux release, historical binary, or production deployment has been tested. [status.md](status.md) and [development.md](development.md) record the verification and limits.
 
 | Item | What it is                     | Status                 | Supported scope                                                                                                                                                                              |
 | ---- | ------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,6 +34,8 @@ All 15 items are implemented in the supported scopes below. This does not mean e
 | G5   | Outbound servers               | Done                   | HTTPS polling, server-bound credentials, encrypted expiring tasks, claim-once delivery, explicit installer, and durable upgrade idempotency. Live read-only playground connection verified.  |
 | G6   | RHEL-family support            | Done for Rocky Linux 9 | RPM inventory, security metadata, approved DNF transactions, signature refusal, version confirmation, and reboot checks. Native ARM64 container verified. Other releases remain unsupported. |
 
+| F8 | Intrusion signals | Done | A read-only watch check every 5 minutes and after a reboot: risky services, containers that can reach the host, SSH logins with an unknown or new key, new startup files, and risky settings in compose files. No automatic response. Not verified on a real server yet. |
+
 ## Completed order and decisions
 
 The remaining inbox, approval, probe, scanner, retention, and multi-control-plane work landed before outbound transport and Rocky support. The owner delegated product decisions on 17 November 2026. [decisions.md](decisions.md#defaults-for-remaining-roadmap-work) records those defaults.
@@ -50,4 +52,4 @@ Implemented clickable board counts, first-report enrollment progress, and packag
 
 ## Not planned
 
-A general firewall solver, an exploit scanner, a backup engine, key revocation on servers, a directory or HR sync, and any claim of complete discovery, compliance, or "secure".
+A general firewall solver, an exploit scanner, a backup engine, key revocation on servers, an automatic response to a finding (stopping a container, blocking an address), a resident event-stream agent, outbound connection tracking, file-read auditing, a secret scanner, a directory or HR sync, and any claim of complete discovery, compliance, or "secure".
