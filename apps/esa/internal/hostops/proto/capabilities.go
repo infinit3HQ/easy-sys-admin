@@ -22,6 +22,7 @@ var Features = []string{
 	FeatureUpgradeAllow,
 	FeatureUpgradeIdempotent,
 	FeatureRPMUpdates,
+	FeatureWatchLoginsAfter,
 }
 
 // FeatureUpgradeAllow is the --allow flag of upgrade-start.
@@ -32,6 +33,10 @@ const FeatureUpgradeIdempotent = "upgrade-idempotent"
 
 // FeatureRPMUpdates supports inventory and approved DNF transactions on Rocky Linux 9.
 const FeatureRPMUpdates = "rpm-updates"
+
+// FeatureWatchLoginsAfter is the --logins-after flag of watch. A helper
+// without it is asked by time window alone.
+const FeatureWatchLoginsAfter = "watch-logins-after"
 
 // AllowNone is the --allow value for an empty list. It is not a valid
 // package name, so it cannot be confused with one.

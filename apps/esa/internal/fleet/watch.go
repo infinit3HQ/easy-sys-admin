@@ -186,6 +186,16 @@ func loginWindow(through, now time.Time) int {
 	return min(max(minutes, hostops.WatchDefaultWindow), hostops.WatchMaxWindow)
 }
 
+// watchArgs is the helper call. The login cursor is sent only to a helper
+// that says it takes it: an older one refuses a flag it does not know.
+func watchArgs(capabilities []string, through, now time.Time) []string {
+	args := []string{"watch", "--since-minutes", strconv.Itoa(loginWindow(through, now))}
+	if proto.Supports(capabilities, proto.FeatureWatchLoginsAfter) {
+		args = append(args, "--logins-after", strconv.FormatInt(max(through.Unix(), 0), 10))
+	}
+	return args
+}
+
 // maybeWatch runs the watch check when it is due, or at once when booted
 // is true. It reports whether the full exposure report should run now
 // instead of waiting for its hour.
@@ -209,8 +219,8 @@ func (s *Service) maybeWatch(ctx context.Context, srv store.Server, state *store
 	}
 	var rep proto.WatchReport
 	cctx, cancel := context.WithTimeout(s.netCtx(ctx), time.Minute)
-	err = s.pool.Call(cctx, ep, &rep, "watch", "--since-minutes", strconv.Itoa(loginWindow(known.LoginsThrough, now)),
-		"--logins-after", strconv.FormatInt(max(known.LoginsThrough.Unix(), 0), 10))
+	args := watchArgs(ep.Capabilities, known.LoginsThrough, now)
+	err = s.pool.Call(cctx, ep, &rep, args[0], args[1:]...)
 	cancel()
 	if err != nil {
 		s.noteExposureErr(ctx, srv, err)

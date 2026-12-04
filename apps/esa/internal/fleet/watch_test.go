@@ -763,6 +763,36 @@ func TestAPendingCriticalFindingBlocksAReboot(t *testing.T) {
 	}
 	if why := s.rebootBlockers(ctx, srv); len(why) != 1 {
 		t.Fatalf("blockers %v: a finding inside its notification delay let a reboot through", why)
+	} // The notice is there to accept before the alert fires, and firing
+	// later does not reopen it.
+	var row store.SecurityIncident
+	if err := s.db.Where("server_id = ? AND kind = ?", srv.ID, string(AlertRiskyService)).Take(&row).Error; err != nil {
+		t.Fatalf("no notice to accept while the alert is pending: %v", err)
+	}
+	if _, err := s.AcceptIncident(ctx, a, row.ID, s.now().Add(24*time.Hour), "closed in the cloud firewall"); err != nil {
+		t.Fatal(err)
+	}
+	if why := s.rebootBlockers(ctx, srv); len(why) != 0 {
+		t.Fatalf("an accepted risk still blocks: %v", why)
+	}
+	base := s.now()
+	s.now = func() time.Time { return base.Add(31 * time.Minute) }
+	s.applyWatch(ctx, srv, state, cleanReport(), false)
+	s.evaluateAlerts(ctx, srv, state)
+	if incidentState(t, s, a, row.ID).State != "accepted" {
+		t.Error("the alert firing after its delay undid the accepted risk")
+	}
+}
+
+func TestWatchArgsSendTheCursorOnlyToAHelperThatTakesIt(t *testing.T) {
+	through := time.Unix(1796300000, 0)
+	old := watchArgs([]string{"watch"}, through, through.Add(time.Minute))
+	if slices.Contains(old, "--logins-after") {
+		t.Errorf("an older helper was sent a flag it refuses: %v", old)
+	}
+	cur := watchArgs(proto.Capabilities(), through, through.Add(time.Minute))
+	if !slices.Contains(cur, "--logins-after") || cur[len(cur)-1] != "1796300000" {
+		t.Errorf("args %v", cur)
 	}
 }
 
