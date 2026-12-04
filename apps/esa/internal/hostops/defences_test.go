@@ -96,7 +96,6 @@ func defenceFixture(t *testing.T) (*Host, *scriptRunner) {
 
 func TestDefencesFindWhatLooksFineAndIsNot(t *testing.T) {
 	h, run := defenceFixture(t)
-	t.Setenv("SSH_CONNECTION", "192.0.2.10 51234 10.0.0.5 22")
 	var asked []string
 	prev := setupProbe
 	setupProbe = func(_ context.Context, scheme string, port int, path string) (int, error) {
@@ -108,7 +107,7 @@ func TestDefencesFindWhatLooksFineAndIsNot(t *testing.T) {
 	}
 	t.Cleanup(func() { setupProbe = prev })
 
-	rep, err := h.Defences(context.Background())
+	rep, err := h.Defences(context.Background(), "192.0.2.10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +170,7 @@ func TestDefencesOnABareServerFindNothing(t *testing.T) {
 	h := &Host{Root: root, Run: &scriptRunner{out: map[string]Result{
 		"systemctl is-active": stdout("inactive\n"),
 	}}}
-	rep, err := h.Defences(context.Background())
+	rep, err := h.Defences(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +187,7 @@ func TestDefencesNameWhatTheyCouldNotParse(t *testing.T) {
 	prev := setupProbe
 	setupProbe = func(context.Context, string, int, string) (int, error) { return 0, net.ErrClosed }
 	t.Cleanup(func() { setupProbe = prev })
-	rep, err := h.Defences(context.Background())
+	rep, err := h.Defences(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +206,7 @@ func TestAnAnsweredSetupPageIsNotAFinding(t *testing.T) {
 	prev := setupProbe
 	setupProbe = func(context.Context, string, int, string) (int, error) { return http.StatusNoContent, nil }
 	t.Cleanup(func() { setupProbe = prev })
-	rep, _ := h.Defences(context.Background())
+	rep, _ := h.Defences(context.Background(), "")
 	if hasFinding(rep, proto.DefenceUnclaimed, "") || slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
 		t.Errorf("a claimed Portainer: %v gaps %v", findingCodes(rep), rep.Gaps)
 	}
@@ -334,7 +333,7 @@ func TestDefencesDoNotGuess(t *testing.T) {
 		probe(http.StatusOK)
 		run.out["nft -c -f"] = Result{Exit: 1, Stderr: []byte("Error: Could not process rule: No such file or directory")}
 		run.out["iptables-restore --test"] = Result{Exit: 4, Stderr: []byte("Another app is currently holding the xtables lock.")}
-		rep, _ := h.Defences(context.Background())
+		rep, _ := h.Defences(context.Background(), "")
 		if hasFinding(rep, proto.DefenceFirewallWontLoad, "") || !slices.Contains(rep.Gaps, proto.GapDefenceFirewall) {
 			t.Errorf("findings %v gaps %v", findingCodes(rep), rep.Gaps)
 		}
@@ -342,7 +341,7 @@ func TestDefencesDoNotGuess(t *testing.T) {
 	t.Run("a 404 from something that is not Portainer", func(t *testing.T) {
 		h, _ := defenceFixture(t)
 		probe(http.StatusNotFound)
-		rep, _ := h.Defences(context.Background())
+		rep, _ := h.Defences(context.Background(), "")
 		if hasFinding(rep, proto.DefenceUnclaimed, "") || !slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
 			t.Errorf("findings %v gaps %v", findingCodes(rep), rep.Gaps)
 		}
@@ -351,7 +350,7 @@ func TestDefencesDoNotGuess(t *testing.T) {
 		h, _ := defenceFixture(t)
 		probe(http.StatusOK)
 		writeFile(t, filepath.Join(h.Root, "proc/uptime"), "700.00 100.00\n")
-		rep, _ := h.Defences(context.Background())
+		rep, _ := h.Defences(context.Background(), "")
 		if hasFinding(rep, proto.DefenceDetectorBlind, "") || !slices.Contains(rep.Gaps, proto.GapDefenceCrowdsec) {
 			t.Errorf("findings %v gaps %v", findingCodes(rep), rep.Gaps)
 		}
@@ -363,7 +362,7 @@ func TestDefencesDoNotGuess(t *testing.T) {
 		h, _ := defenceFixture(t)
 		probe(http.StatusOK)
 		writeFile(t, filepath.Join(h.Root, "etc/ssh/sshd_config"), "Match Group sftponly\n    ForceCommand internal-sftp\n")
-		rep, _ := h.Defences(context.Background())
+		rep, _ := h.Defences(context.Background(), "")
 		if hasFinding(rep, proto.DefenceLooseKey, "") {
 			t.Errorf("findings %v", findingCodes(rep))
 		}
@@ -372,7 +371,7 @@ func TestDefencesDoNotGuess(t *testing.T) {
 		h, run := defenceFixture(t)
 		probe(http.StatusOK)
 		run.out["cscli bouncers"] = stdout(`[{"name":"cs-firewall-bouncer-old","last_pull":"2020-01-01T00:00:00Z"},{"name":"cs-firewall-bouncer","last_pull":"` + time.Now().UTC().Format(time.RFC3339) + `"},{"name":"gone","revoked":true}]`)
-		rep, _ := h.Defences(context.Background())
+		rep, _ := h.Defences(context.Background(), "")
 		if hasFinding(rep, proto.DefenceBouncerStale, "") || hasFinding(rep, proto.DefenceBouncerMissing, "") {
 			t.Errorf("findings %v", findingCodes(rep))
 		}
@@ -395,7 +394,7 @@ func TestAnUnpublishedPortainerIsNotAskedAndIsNotAGap(t *testing.T) {
 		return http.StatusNotFound, nil
 	}
 	t.Cleanup(func() { setupProbe = prev })
-	rep, _ := h.Defences(context.Background())
+	rep, _ := h.Defences(context.Background(), "")
 	if hasFinding(rep, proto.DefenceUnclaimed, "") || slices.Contains(rep.Gaps, proto.GapDefenceSetup) {
 		t.Errorf("findings %v gaps %v", findingCodes(rep), rep.Gaps)
 	}
@@ -449,5 +448,41 @@ func TestGoneContainersAreTheCreatedOnesNoLongerListed(t *testing.T) {
 	}
 	if !strings.Contains(query, "since=1796300000") || !strings.Contains(query, "until=") || !strings.Contains(query, "create") {
 		t.Errorf("events query %q", query)
+	}
+}
+
+func TestAnUnreadableUnitStateIsAGapNotAStoppedDetector(t *testing.T) {
+	h, run := defenceFixture(t)
+	prev := setupProbe
+	setupProbe = func(context.Context, string, int, string) (int, error) { return http.StatusNoContent, nil }
+	t.Cleanup(func() { setupProbe = prev })
+	run.out["systemctl is-active crowdsec"] = stdout("")
+	run.out["systemctl is-active fail2ban"] = stdout("Failed to connect to bus\n")
+	rep, _ := h.Defences(context.Background(), "")
+	for _, g := range []string{proto.GapDefenceCrowdsec, proto.GapDefenceFail2ban, proto.GapDefenceBans} {
+		if !slices.Contains(rep.Gaps, g) {
+			t.Errorf("gaps %v, want %q", rep.Gaps, g)
+		}
+	}
+	if hasFinding(rep, proto.DefenceNoJails, "") || hasFinding(rep, proto.DefenceDetectorBlind, "") {
+		t.Errorf("findings %v", findingCodes(rep))
+	}
+}
+
+func TestWithCallerUsesTheAddressSSHDSaw(t *testing.T) {
+	base := []string{"-n", proto.HelperPath, "defences"}
+	got := WithCaller(append(slices.Clone(base), "--caller", "203.0.113.9"), "192.0.2.10 51234 10.0.0.5 22")
+	if !slices.Equal(got, append(slices.Clone(base), "--caller", "192.0.2.10")) {
+		t.Errorf("args %v", got)
+	}
+	if got := WithCaller(append(slices.Clone(base), "--caller", "203.0.113.9"), "garbage"); !slices.Equal(got, base) {
+		t.Errorf("a client-chosen caller got through: %v", got)
+	}
+	if got := WithCaller(slices.Clone(base), "::ffff:192.0.2.10 1 ::1 22"); got[len(got)-1] != "192.0.2.10" {
+		t.Errorf("args %v", got)
+	}
+	watch := []string{"-n", proto.HelperPath, "watch", "--since-minutes", "15"}
+	if got := WithCaller(watch, "192.0.2.10 51234 10.0.0.5 22"); !slices.Equal(got, watch) {
+		t.Errorf("another action was changed: %v", got)
 	}
 }

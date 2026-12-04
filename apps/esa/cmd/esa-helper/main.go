@@ -126,6 +126,7 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 		sinceMin    = fs.Int("since-minutes", hostops.WatchDefaultWindow, "")
 		loginsAfter = fs.Int64("logins-after", 0, "")
 		eventsSince = fs.Int64("events-since", 0, "")
+		caller      = fs.String("caller", "", "")
 	)
 	if err := fs.Parse(args); err != nil {
 		return nil, &hostops.BadRequestError{Reason: err.Error()}
@@ -197,7 +198,7 @@ func run(ctx context.Context, action string, args []string) (any, error) {
 	case "watch":
 		return h.Watch(ctx, *sinceMin, *loginsAfter, *eventsSince)
 	case "defences":
-		return h.Defences(ctx)
+		return h.Defences(ctx, *caller)
 	case "recovery":
 		return h.Recovery(ctx)
 	case "inventory":

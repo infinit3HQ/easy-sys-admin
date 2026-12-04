@@ -158,7 +158,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 - The first short-lived container from an image opens one notice, after a silent first read (`TestAContainerThatCameAndWentIsReportedOncePerImage`).
 - The CPU alert names the busiest process, its parent, and its age (`TestTheCPUAlertNamesTheBusiestProcess`).
 - Missing data clears nothing: a damaged stored summary, a socket that could not be compared, a held firewall lock, a 404 from something that is not Portainer, and a detector that just started are each tested (`TestASummaryThatCannotBeReadResolvesNothing`, `TestDefencesDoNotGuess`).
-- The hourly call cut off by the poll cycle, and two overlapping calls for one server, are not covered by a test.
+- The hourly call runs in the background. That path, and two overlapping calls for one server, are not covered by a test. `ssh-dispatch` passing the caller address is tested as a function (`TestWithCallerUsesTheAddressSSHDSaw`), not through a real sshd.
 - None of this has run on a real server. The CrowdSec, fail2ban, and dnf output formats are written from their documentation.
 
 ## Known gaps

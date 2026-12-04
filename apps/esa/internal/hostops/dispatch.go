@@ -2,6 +2,7 @@ package hostops
 
 import (
 	"errors"
+	"net/netip"
 	"strings"
 
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/hostops/proto"
@@ -33,6 +34,31 @@ func DispatchArgs(cmd string) ([]string, error) {
 		return nil, errors.New("upgrade-exec cannot be called over SSH")
 	}
 	return words[1:], nil
+}
+
+// CallerFlag is the flag ssh-dispatch uses to tell the defences action
+// where the SSH session came from.
+const CallerFlag = "--caller"
+
+// WithCaller adds the address of the SSH client to a defences call. args
+// are what DispatchArgs returned and sshConnection is SSH_CONNECTION as
+// sshd set it: "client-address client-port server-address server-port".
+// Anything the caller sent after the action is dropped, so the address is
+// always the one sshd saw and never one the client chose.
+func WithCaller(args []string, sshConnection string) []string {
+	if len(args) < 3 || args[2] != "defences" {
+		return args
+	}
+	args = append([]string{}, args[:3]...)
+	f := strings.Fields(sshConnection)
+	if len(f) != 4 {
+		return args
+	}
+	ip, err := netip.ParseAddr(f[0])
+	if err != nil {
+		return args
+	}
+	return append(args, CallerFlag, ip.Unmap().String())
 }
 
 // SplitShellWords splits words joined by single spaces, where each word is

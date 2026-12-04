@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/hostops/proto"
+	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/remote"
 	"github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/store"
 )
 
@@ -66,7 +67,7 @@ type DefenceSummary struct {
 	Findings []DefenceFinding `json:"findings"`
 	// Unclaimed are setup pages nobody has claimed. They are raised as
 	// risky services.
-	Unclaimed []WatchFinding `json:"unclaimed,omitempty"`
+	Unclaimed []WatchFinding `json:"unclaimed"`
 }
 
 // Stale reports whether the summary is too old to describe the server now.
@@ -133,7 +134,13 @@ func (s *Service) maybeDefences(ctx context.Context, srv store.Server, budgeted 
 	if !mu.TryLock() {
 		return
 	}
-	defer mu.Unlock()
+	// The background call takes the lock over once it is started.
+	held := false
+	defer func() {
+		if !held {
+			mu.Unlock()
+		}
+	}()
 	prev, at, ok := s.loadDefences(ctx, srv.ID)
 	now := s.now()
 	if !ok || (at != nil && now.Sub(*at) < defencesEvery) {
@@ -151,10 +158,10 @@ func (s *Service) maybeDefences(ctx context.Context, srv store.Server, budgeted 
 	if budgeted && !s.takeExposureSlot() {
 		return
 	}
-	// The check is slower than one poll cycle allows, so it does not end
-	// with the cycle. The try is recorded first: a check that is cut off
-	// waits its hour like any other and is not started again every minute.
-	ctx = context.WithoutCancel(ctx)
+	// The check is slower than one poll cycle allows, so it runs outside
+	// the poll worker and the cycle does not wait for it. The try is
+	// recorded first: a check that is cut off waits its hour like any
+	// other and is not started again every minute.
 	failed := prev
 	failed.AttemptedAt = now
 	if !hasGap(failed.Gaps, gapWatchFailed) {
@@ -162,24 +169,40 @@ func (s *Service) maybeDefences(ctx context.Context, srv store.Server, budgeted 
 	}
 	// Keep what is known. A check that got no answer read nothing.
 	s.saveDefences(ctx, srv, failed, now)
+	held = true
+	s.background(func(bctx context.Context) {
+		defer mu.Unlock()
+		if s.runDefences(bctx, srv, ep, prev) {
+			// The poll that started this is over, so the findings are
+			// turned into alerts here.
+			s.evaluateAlerts(bctx, srv, nil)
+		}
+	})
+}
+
+// runDefences calls the helper and stores the report. It reports whether
+// a report was stored.
+func (s *Service) runDefences(ctx context.Context, srv store.Server, ep remote.Endpoint, prev DefenceSummary) bool {
 	var rep proto.DefenceReport
-	cctx, cancel := context.WithTimeout(s.netCtx(ctx), defencesTimeout)
-	err = s.pool.Call(cctx, ep, &rep, "defences")
+	cctx, cancel := context.WithTimeout(ctx, defencesTimeout)
+	err := s.pool.Call(cctx, ep, &rep, "defences")
 	cancel()
 	if err != nil {
 		s.noteExposureErr(ctx, srv, err)
-		return
+		return false
 	}
+	now := s.now()
 	if rep.Revision < proto.DefenceRevision {
 		prev.AttemptedAt, prev.Ready = now, false
 		s.saveDefences(ctx, srv, prev, now)
-		return
+		return false
 	}
 	own, ownRead := s.ownAddresses(ctx, srv, rep.Caller)
 	if !ownRead {
 		rep.Gaps = append(rep.Gaps, proto.GapDefenceBans)
 	}
 	s.saveDefences(ctx, srv, summarizeDefences(prev, rep, own, now), now)
+	return true
 }
 
 // ownAddresses are the addresses a ban on this server would cut off: the

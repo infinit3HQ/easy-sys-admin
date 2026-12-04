@@ -24,6 +24,9 @@ func sshDispatch() int {
 		fmt.Fprintln(os.Stderr, "esa-helper: refused: "+err.Error())
 		return 2
 	}
+	// sudo starts the helper with PATH only, so the client address that
+	// sshd put in the environment is handed over as an argument.
+	args = hostops.WithCaller(args, os.Getenv("SSH_CONNECTION"))
 	for _, sudo := range sudoPaths {
 		if fi, err := os.Stat(sudo); err != nil || !fi.Mode().IsRegular() {
 			continue

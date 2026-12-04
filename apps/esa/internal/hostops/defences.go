@@ -36,7 +36,10 @@ const (
 // that only looks restricted, a package no source can upgrade, and an app
 // still waiting for its first user. It changes nothing: every program it
 // runs is a listing or a dry run.
-func (h *Host) Defences(ctx context.Context) (proto.DefenceReport, error) {
+//
+// caller is the address the SSH session came from. ssh-dispatch passes it
+// on, because sudo starts the helper with an empty environment.
+func (h *Host) Defences(ctx context.Context, caller string) (proto.DefenceReport, error) {
 	rep := proto.DefenceReport{Revision: proto.DefenceRevision, Findings: []proto.DefenceFinding{}, Bans: []string{}, Checked: []string{}, Gaps: []string{}}
 	add := func(code, subject, detail string) {
 		if len(rep.Findings) < defenceMaxFindings {
@@ -93,11 +96,8 @@ func (h *Host) Defences(ctx context.Context) (proto.DefenceReport, error) {
 	if !h.unclaimedSetup(ctx, containers, add, checked) {
 		gap(proto.GapDefenceSetup)
 	}
-	// "client-address client-port server-address server-port"
-	if f := strings.Fields(os.Getenv("SSH_CONNECTION")); len(f) == 4 {
-		if ip, err := netip.ParseAddr(f[0]); err == nil {
-			rep.Caller = ip.String()
-		}
+	if ip, err := netip.ParseAddr(caller); err == nil {
+		rep.Caller = ip.Unmap().String()
 	}
 	sort.Strings(rep.Gaps)
 	sort.Strings(rep.Checked)
@@ -279,9 +279,21 @@ func (h *Host) firewallDrift(saved []string, live string, add addFinding) {
 
 // ---- Detectors -------------------------------------------------------------
 
-func (h *Host) unitActive(ctx context.Context, unit string) bool {
+// unitActive reports whether a unit is running. known is false when
+// systemd did not give one of its own answers: the unit is then neither
+// running nor stopped as far as this report can tell.
+func (h *Host) unitActive(ctx context.Context, unit string) (active, known bool) {
 	res, err := h.Run.Run(ctx, 10*time.Second, "systemctl", "is-active", unit)
-	return err == nil && strings.TrimSpace(string(res.Stdout)) == "active"
+	if err != nil {
+		return false, false
+	}
+	switch strings.TrimSpace(string(res.Stdout)) {
+	case "active":
+		return true, true
+	case "inactive", "failed", "unknown", "activating", "deactivating", "reloading":
+		return false, true
+	}
+	return false, false
 }
 
 // unitAge is how long a unit's main process has run. ok is false when
@@ -333,11 +345,15 @@ type detectorInputs struct {
 // running one did not answer in a form this code reads.
 func (h *Host) detectors(ctx context.Context, in detectorInputs, add addFinding, checked func(string)) (crowdsecOK, ok bool) {
 	crowdsecOK, ok = true, true
-	if h.unitActive(ctx, "crowdsec") {
+	if active, known := h.unitActive(ctx, "crowdsec"); !known {
+		crowdsecOK = false
+	} else if active {
 		checked("crowdsec")
 		crowdsecOK = h.crowdsec(ctx, in, add)
 	}
-	if h.unitActive(ctx, "fail2ban") {
+	if active, known := h.unitActive(ctx, "fail2ban"); !known {
+		ok = false
+	} else if active {
 		checked("fail2ban")
 		out, err := h.output(ctx, 15*time.Second, "fail2ban-client", "status")
 		switch {
@@ -462,7 +478,11 @@ func (h *Host) bans(ctx context.Context) ([]string, bool) {
 		seen[ip.String()] = true
 		out = append(out, ip.String())
 	}
-	if h.unitActive(ctx, "crowdsec") {
+	crowdsec, known := h.unitActive(ctx, "crowdsec")
+	if !known {
+		ok = false
+	}
+	if crowdsec {
 		var alerts []struct {
 			Decisions []struct {
 				Value string `json:"value"`
@@ -482,7 +502,11 @@ func (h *Host) bans(ctx context.Context) ([]string, bool) {
 			}
 		}
 	}
-	if h.unitActive(ctx, "fail2ban") {
+	fail2ban, known := h.unitActive(ctx, "fail2ban")
+	if !known {
+		ok = false
+	}
+	if fail2ban {
 		// [{'sshd': ['203.0.113.7', '198.51.100.2']}]
 		raw, err := h.output(ctx, 15*time.Second, "fail2ban-client", "banned")
 		if err != nil {
