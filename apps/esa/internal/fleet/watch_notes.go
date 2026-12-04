@@ -219,7 +219,17 @@ func (s *Service) noteLogins(ctx context.Context, srv store.Server, rule store.A
 	// judged. With none, it is read from just before this report, so a
 	// quiet server is not asked for a day of journal every time.
 	through, held := known.LoginsThrough, false
-	if !rep.ReadAt.IsZero() && rep.ReadAt.Add(-2*time.Second).After(through) {
+	switch {
+	case rep.LoginsCut:
+		// The helper returned the oldest logins only. Move to the last
+		// one it returned, so the next check asks for the rest.
+		if n := len(fresh); n > 0 {
+			through = fresh[n-1].At.Add(-time.Second)
+			if !through.After(known.LoginsThrough) {
+				through = fresh[n-1].At
+			}
+		}
+	case !rep.ReadAt.IsZero() && rep.ReadAt.Add(-2*time.Second).After(through):
 		through = rep.ReadAt.Add(-2 * time.Second)
 	}
 	for _, l := range fresh {

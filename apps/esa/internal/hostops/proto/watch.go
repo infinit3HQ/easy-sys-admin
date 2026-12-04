@@ -63,7 +63,10 @@ type WatchReport struct {
 	// container that publishes each one where Docker does.
 	Listening []Listener `json:"listening"`
 	// Logins are the SSH logins sshd accepted in the window asked for.
+	// LoginsCut is true when there were more than fit. Logins then holds
+	// the oldest ones, and the rest must be asked for again.
 	Logins      []SSHLogin `json:"logins"`
+	LoginsCut   bool       `json:"loginsCut,omitempty"`
 	LoginWindow int        `json:"loginWindowMinutes"`
 	// Keys are the fingerprints in each login's authorized_keys files.
 	Keys []WatchKey `json:"keys"`

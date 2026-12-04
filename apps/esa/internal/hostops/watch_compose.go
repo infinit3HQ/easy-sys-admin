@@ -32,7 +32,8 @@ var composeScanRoots = []string{"/opt", "/srv", "/root", "/docker", "/data"}
 // composeIssues reads the compose files on the server and lists what in
 // them lets a service reach the host or stand open. It returns no values:
 // an environment variable is named, never quoted. ok is false when a file
-// a running project uses could not be read, or the list was cut short.
+// a running project uses could not be read, or the list was cut short. A
+// file that a user who cannot act as root is able to change is not read.
 func (h *Host) composeIssues(list []dockerContainer) (issues []proto.ComposeIssue, files int, ok bool) {
 	issues = []proto.ComposeIssue{}
 	ok = true
@@ -63,6 +64,19 @@ func (h *Host) composeIssues(list []dockerContainer) (issues []proto.ComposeIssu
 		paths, ok = paths[:composeMaxFiles], false
 	}
 	for _, p := range paths {
+		if _, err := os.Lstat(h.path(p)); os.IsNotExist(err) {
+			// A project whose directory was removed still has its label.
+			continue
+		}
+		// The helper runs as root, and both a label and a home directory
+		// can be chosen by someone who is not. Read only a file that such
+		// a user cannot swap, under directories they cannot swap either.
+		if err := h.checkComposeTree(path.Dir(p), []string{p}); err != nil {
+			if deployed[p] {
+				ok = false
+			}
+			continue
+		}
 		raw, truncated, err := h.readRegular(p, composeFileLimit)
 		if err != nil {
 			// A project whose directory was removed still has its label.

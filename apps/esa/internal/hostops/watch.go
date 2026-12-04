@@ -81,8 +81,8 @@ func (h *Host) Watch(ctx context.Context, sinceMinutes int) (proto.WatchReport, 
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchSockets)
 	}
 	rep.ReadAt = time.Now().UTC().Truncate(time.Second)
-	logins, ok := h.sshLogins(ctx, sinceMinutes)
-	rep.Logins = logins
+	logins, cut, ok := h.sshLogins(ctx, sinceMinutes)
+	rep.Logins, rep.LoginsCut = logins, cut
 	if !ok {
 		rep.Gaps = addGap(rep.Gaps, proto.GapWatchLogins)
 	}
@@ -329,16 +329,18 @@ var acceptedRe = regexp.MustCompile(`^(\S+) \S+ sshd(?:-session)?(?:\[\d+\])?: A
 
 // sshLogins lists the logins sshd accepted in the last minutes. ok is false
 // when the journal could not be read, so an empty list is not "no logins".
-func (h *Host) sshLogins(ctx context.Context, minutes int) ([]proto.SSHLogin, bool) {
+// cut is true when the list was too long: the oldest are returned, so the
+// caller can move its cursor forward and ask for the rest.
+func (h *Host) sshLogins(ctx context.Context, minutes int) (logins []proto.SSHLogin, cut, ok bool) {
 	out, err := h.output(ctx, 30*time.Second, "journalctl", "-u", "ssh", "-u", "sshd", "--since", "-"+strconv.Itoa(minutes)+"min", "-o", "short-iso", "--no-pager")
 	if err != nil {
-		return []proto.SSHLogin{}, false
+		return []proto.SSHLogin{}, false, false
 	}
-	logins := parseAccepted(out)
+	logins = parseAccepted(out)
 	if len(logins) > watchMaxLogins {
-		logins = logins[len(logins)-watchMaxLogins:]
+		logins, cut = logins[:watchMaxLogins], true
 	}
-	return logins, true
+	return logins, cut, true
 }
 
 func parseAccepted(out string) []proto.SSHLogin {

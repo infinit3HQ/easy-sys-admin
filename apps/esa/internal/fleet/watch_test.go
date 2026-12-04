@@ -71,10 +71,10 @@ func TestServiceFindings(t *testing.T) {
 		got[f.Subject] = f.Severity
 	}
 	want := map[string]string{
-		"portainer-agent portainer_agent": "critical",
-		"docker-api 2375/tcp":             "critical",
-		"service cache 6379/tcp":          "warning",
-		"service mongod 27017/tcp":        "warning",
+		"portainer-agent portainer_agent no-secret": "critical",
+		"docker-api 2375/tcp":                       "critical",
+		"service cache 6379/tcp":                    "warning",
+		"service mongod 27017/tcp":                  "warning",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("findings %v, want %v (a private or tailnet address is not a finding)", got, want)
@@ -223,7 +223,7 @@ func TestWatchReplaysTheIntrusion(t *testing.T) {
 	}
 	s.evaluateAlerts(ctx, srv, state)
 	services := openNotices(t, s, srv.ID, AlertRiskyService)
-	if msg := services["portainer-agent portainer_agent"]; !strings.Contains(msg, "no AGENT_SECRET") {
+	if msg := services["portainer-agent portainer_agent no-secret"]; !strings.Contains(msg, "no AGENT_SECRET") {
 		t.Fatalf("the exposed agent was not reported before the attack: %v", services)
 	}
 	if why := s.rebootBlockers(ctx, srv); len(why) != 1 {
@@ -669,5 +669,72 @@ func TestAComposeFindingDoesNotBlockAReboot(t *testing.T) {
 	}
 	if why := s.rebootBlockers(ctx, srv); len(why) != 0 {
 		t.Errorf("a compose file finding blocked a reboot: %v", why)
+	}
+}
+
+func TestAnAcceptedWarningDoesNotCoverALostSecret(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	a := signIn(t, s, "lostsecret")
+	srv, state := watchServer(t, s, a, "one")
+	rep := cleanReport()
+	rep.Containers = []proto.WatchContainer{agentContainer(true)}
+	s.applyWatch(ctx, srv, state, rep, false)
+	s.evaluateAlerts(ctx, srv, state)
+	var row store.SecurityIncident
+	if err := s.db.Where("server_id = ? AND kind = ?", srv.ID, string(AlertRiskyService)).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptIncident(ctx, a, row.ID, s.now().Add(24*time.Hour), "limited to the Portainer host upstream"); err != nil {
+		t.Fatal(err)
+	}
+	// The secret is removed. The accepted warning must not let a reboot through.
+	s.applyWatch(ctx, srv, state, cleanReport(), false)
+	s.evaluateAlerts(ctx, srv, state)
+	if why := s.rebootBlockers(ctx, srv); len(why) != 1 || !strings.Contains(why[0], "no AGENT_SECRET") {
+		t.Fatalf("blockers %v, want the agent without a secret", why)
+	}
+}
+
+func TestACutLoginListIsReadOnFromWhereItStopped(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	s.notifier = quietNotifier{}
+	now := time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	a := signIn(t, s, "cut")
+	srv, state := watchServer(t, s, a, "busy")
+	first := cleanReport()
+	first.ReadAt = now
+	s.applyWatch(ctx, srv, state, first, false)
+
+	now = now.Add(5 * time.Minute)
+	rep := cleanReport()
+	rep.ReadAt, rep.LoginsCut = now, true
+	last := now.Add(-3 * time.Minute)
+	rep.Logins = []proto.SSHLogin{
+		{At: now.Add(-4 * time.Minute), User: "root", From: "198.51.100.1", Method: "publickey", Fingerprint: ownerKey},
+		{At: last, User: "root", From: "198.51.100.1", Method: "publickey", Fingerprint: ownerKey},
+	}
+	s.applyWatch(ctx, srv, state, rep, false)
+	_, sum, known := s.loadWatch(ctx, srv.ID)
+	if !known.LoginsThrough.Before(last) || known.LoginsThrough.Before(last.Add(-2*time.Second)) {
+		t.Fatalf("through %v, want just before the last login returned (%v), not the time of the report", known.LoginsThrough, last)
+	}
+	if hasGap(sum.Gaps, proto.GapWatchLogins) {
+		t.Error("a cut list that moved the cursor forward was reported as a gap")
+	}
+	// The rest arrives next time, with the login that was cut off.
+	now = now.Add(5 * time.Minute)
+	rest := cleanReport()
+	rest.ReadAt = now
+	rest.Logins = []proto.SSHLogin{
+		{At: last, User: "root", From: "198.51.100.1", Method: "publickey", Fingerprint: ownerKey},
+		{At: last.Add(time.Minute), User: "root", From: "203.0.113.7", Method: "password"},
+	}
+	s.applyWatch(ctx, srv, state, rest, false)
+	if got := openNotices(t, s, srv.ID, AlertUnknownLogin); got["login root password"] == "" {
+		t.Fatalf("the login after the cut was never judged: %v", got)
 	}
 }

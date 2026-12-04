@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -286,7 +287,14 @@ func (s *Service) applyWatch(ctx context.Context, srv store.Server, state *store
 	if state != nil {
 		_ = state.Exposure.Decode(&ex)
 	}
+	loginsThrough := known.LoginsThrough
 	notes = append(notes, s.noteLogins(ctx, srv, rules[AlertUnknownLogin], &known, rep, ex)...)
+	if rep.LoginsCut && !known.LoginsThrough.After(loginsThrough) && !hasGap(sum.Gaps, proto.GapWatchLogins) {
+		// More logins than one report holds, and no way forward through
+		// them. Say so instead of showing a complete read.
+		sum.Gaps = append(sum.Gaps, proto.GapWatchLogins)
+		sort.Strings(sum.Gaps)
+	}
 
 	force := booted || watchDiffersFromExposure(ex, rep)
 	if force && !booted && now.Sub(known.ForcedAt) < forceExposureEvery {

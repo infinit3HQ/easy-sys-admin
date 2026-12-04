@@ -365,7 +365,8 @@ func TestComposeIssuesFindsRunningAndIdleFiles(t *testing.T) {
 	writeFile(t, filepath.Join(root, "home/deploy/app/compose.yaml"), "services:\n  x:\n    image: alpine\n    pid: host\n")
 	writeFile(t, filepath.Join(root, "opt/notes/compose.yaml"), "just notes\n")
 	writeFile(t, filepath.Join(root, "etc/shadow"), "root:secret\n")
-	h := &Host{Root: root}
+	trusted := true
+	h := &Host{Root: root, TrustedComposeOwner: func(uint32) bool { return trusted }, TrustedComposeGroup: func(uint32) bool { return trusted }}
 	list := []dockerContainer{
 		{Labels: map[string]string{"com.docker.compose.project.config_files": "/srv/stack/docker-compose.yml,/etc/shadow"}},
 		{Labels: map[string]string{"com.docker.compose.project.config_files": "/gone/compose.yml"}},
@@ -380,5 +381,31 @@ func TestComposeIssuesFindsRunningAndIdleFiles(t *testing.T) {
 	writeFile(t, filepath.Join(root, "srv/stack/docker-compose.yml"), "services: [broken\n")
 	if _, _, ok := h.composeIssues(list); ok {
 		t.Error("a running project's file that does not parse was not a gap")
+	}
+
+	// A file someone who cannot act as root could swap is not read. For a
+	// running project that is a gap, not a clean result.
+	writeFile(t, filepath.Join(root, "srv/stack/docker-compose.yml"), "services:\n  db:\n    image: postgres:17\n    privileged: true\n")
+	trusted = false
+	if issues, files, ok := h.composeIssues(list); ok || files != 0 || len(issues) != 0 {
+		t.Errorf("files owned by an untrusted user were read: %+v files %d ok %v", issues, files, ok)
+	}
+	trusted = true
+	// A directory above the file is replaced with a link to somewhere else.
+	writeFile(t, filepath.Join(root, "elsewhere/compose.yaml"), "services:\n  x:\n    image: alpine\n    privileged: true\n")
+	if err := os.RemoveAll(filepath.Join(root, "home/deploy/app")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "elsewhere"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(root, "home/deploy/app")); err != nil {
+		t.Fatal(err)
+	}
+	issues, _, _ = h.composeIssues(nil)
+	for _, is := range issues {
+		if strings.HasPrefix(is.File, "/home/deploy/app") {
+			t.Errorf("a compose file was read through a link to a directory anyone can write: %+v", is)
+		}
 	}
 }

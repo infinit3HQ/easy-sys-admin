@@ -83,6 +83,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 - esa does not reboot a server with a critical risky service open. Accepting the notice as a risk lets the reboot through, and a warning does not block (`TestAcceptedRiskLetsARebootThrough`). The check inside a real reboot run is not covered by a test.
 - One login's broken key file hides only that login, and its logins are judged once the file can be read (`TestABrokenKeyFileDoesNotHideOtherLogins`). Swarm's own ports are not reported as the Docker API (`TestSwarmPortsAreNotTheDockerAPI`). A container run again under a new made-up name is not a new finding (`TestContainerIdentityIgnoresAMadeUpName`). A boot time that moves by two seconds is not a reboot (`TestAClockStepIsNotAReboot`).
 - The helper reads compose files and names what is risky in them without returning a value (`TestParseComposeNamesIssuesAndNoValues`). It finds the files of running projects from container labels and idle files in the scanned directories, ignores a file that is not a compose file, and reports a gap when a running project's file does not parse (`TestComposeIssuesFindsRunningAndIdleFiles`). Only a critical issue opens an alert, a gap keeps the last findings, and a compose finding does not block a reboot (`TestComposeFindingsAlertOnlyOnWhatHandsOverTheHost`, `TestAComposeFindingDoesNotBlockAReboot`). Not yet run against real compose files on a server.
+- A compose file that a user who cannot act as root could swap, or one reached through a link to a directory anyone can write, is not read. A login list that was cut is read on from where it stopped (`TestACutLoginListIsReadOnFromWhereItStopped`). An accepted warning for an agent with a secret does not let a reboot through after the secret is removed (`TestAnAcceptedWarningDoesNotCoverALostSecret`).
 - Startup files changed while an esa update run works on the server open a notice without a notification (`TestStartupChangesDuringAnUpdateRunAreQuiet`).
 - The server's security tab shows the last check. The scheduled call through SSH, the outbound agent path, and the 256-per-cycle cap are not covered by a test.
 
@@ -149,7 +150,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 
 - Following logs live.
 - The watch check polls. A container that starts and is removed within 5 minutes is not seen, and neither are outbound connections or which files a session reads.
-- The compose check reads one file at a time. It does not follow `extends` or `include`, does not read env files, and finds idle files only in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories, one level deep.
+- The compose check reads one file at a time. It does not follow `extends` or `include`, does not read env files, reads only files owned by users who can act as root, and finds idle files only in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories, one level deep.
 - The watch check goes by bind addresses. It cannot see a cloud firewall, so a port closed upstream is still reported until its notice is accepted as a risk.
 - A configurable poll interval (fixed at 1 minute).
 - CLI commands for organizations, teams, and sharing. They are in the web app and the API only.

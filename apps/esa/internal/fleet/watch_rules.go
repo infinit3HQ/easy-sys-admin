@@ -148,7 +148,9 @@ func serviceFindings(rep proto.WatchReport) []WatchFinding {
 			continue
 		}
 		if !slices.Contains(c.SecretEnv, "AGENT_SECRET") {
-			add("portainer-agent "+c.Name, "critical", fmt.Sprintf("Portainer agent %s is published on %s with no AGENT_SECRET. After a restart the first caller controls Docker, and through it the server", c.Name, where))
+			// Its own subject: a person who accepted the warning for an
+			// agent with a secret has not accepted one without.
+			add("portainer-agent "+c.Name+" no-secret", "critical", fmt.Sprintf("Portainer agent %s is published on %s with no AGENT_SECRET. After a restart the first caller controls Docker, and through it the server", c.Name, where))
 			continue
 		}
 		add("portainer-agent "+c.Name, "warning", fmt.Sprintf("Portainer agent %s is published on %s for every address. Limit it to the Portainer host", c.Name, where))
