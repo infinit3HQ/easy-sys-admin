@@ -220,6 +220,10 @@ type AuthorizedKey struct {
 	Comment     string `json:"comment"`
 	From        string `json:"from"`
 	HasCommand  bool   `json:"hasCommand"`
+	// Limiting is true when the line has options that limit forwarding or
+	// terminals (restrict, permitopen, no-pty and the like). Without a
+	// forced command such a key can still run any command.
+	Limiting bool `json:"limiting,omitempty"`
 }
 
 // Login is one entry from `last`.

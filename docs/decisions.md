@@ -70,6 +70,24 @@ Chosen on 4 December 2026 after the intrusion described in [architecture.md](arc
 - The compose check reports the name of an environment variable that holds a secret, never its value. That keeps the helper from becoming a secret reader while still pointing at the line to fix.
 - Outbound connection tracking and file-read auditing need auditd or eBPF. They are not planned.
 
+## The defences check
+
+Chosen on 4 December 2026, from the list of things that looked like protection during the same incident and were not.
+
+- It is a second action, once an hour, and not part of the 5 minute watch. It runs slow programs (`apt list`, `logrotate -d`, `cscli`), and nothing it finds changes within minutes.
+- All of its findings share one alert kind, `defence`. A kind for each would be eleven rules that nobody tunes.
+- A tool that is not installed is not a finding. esa does not tell people to install CrowdSec or fail2ban.
+- Output that does not parse is a gap. The formats of `cscli` and `fail2ban-client` change between versions, and a wrong "your detector is blind" alert would be ignored the second time.
+- An unclaimed setup page is a `risky_service`, not a `defence`: it hands over the app to the first caller, the same shape as the agent with no secret, and it blocks a reboot the same way.
+- Saved firewall rules that will not load also block esa's reboot. The reboot is the moment the server would come up open.
+- Packages with no source are one finding, not one per package. A server with a few local packages is normal, and the finding can be accepted as a risk once.
+- The helper returns the addresses a blocker has banned so the control plane can match them with its own. They are compared and dropped, not stored.
+- Short-lived containers come from Docker's event log, read on demand. That keeps the helper from becoming a resident process, at the price of knowing only the image name and losing the log when Docker restarts.
+- A key is not called loose when `sshd_config` has a `ForceCommand`. Evaluating `Match` blocks per login was left out, and a wrong "this key can run anything" on an SFTP-only login is worse than a missed one.
+- An old kernel package is not a package without a source. Flagging it would open an alert on nearly every server.
+- The CPU rule is created enabled, also for accounts that already exist. It waits 10 minutes at 90% before it fires.
+- The CPU alert reads `/proc/<pid>/stat` only. The command line is not read, because it often holds passwords.
+
 The owner requested both channels on Server One using the existing runner. Every change merges to `nightly` first and reaches `main` only by a later promotion. If `main` has moved ahead, `nightly` is reset to `main` so the preview contains the production commits. Main publishes stable images and deploys production after checks. Nightly publishes preview images and deploys its own project, database, keys, and sign-in allow list. Both images must build before channel aliases move. Deployments pin digests rather than pulling a moving tag. The first nightly account is claimed locally before the web route is exposed. Shared-host nightly services have resource limits, but a shared Docker daemon is not a security boundary against hostile code. PRs never reach this runner. Public GHCR images and source builds remain two equal self-hosting options.
 
 ## Release signing

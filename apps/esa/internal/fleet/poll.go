@@ -236,6 +236,7 @@ func (s *Service) pollServer(ctx context.Context, serverID int64, budgeted bool)
 		state.ExposureAt, exposureBudgeted = nil, false
 	}
 	s.maybeExposure(ctx, srv, &state, exposureBudgeted)
+	s.maybeDefences(ctx, srv, budgeted)
 	if state.UpdatesAt == nil || now.Sub(*state.UpdatesAt) > updatesEvery {
 		if s.RefreshUpdates(ctx, serverID, false) == nil {
 			var fresh store.ServerState

@@ -19,6 +19,8 @@ export function noticeKind(kind: string) {
       return 'SSH login to check'
     case 'startup_item':
       return 'Startup file changed'
+    case 'defence':
+      return 'Defence not working'
     default:
       return kind
   }

@@ -96,7 +96,7 @@ func (s *Service) UpdateAlertRule(ctx context.Context, a Actor, kind string, ena
 		return AlertRuleView{}, ErrNotFound
 	}
 	switch AlertKind(kind) {
-	case AlertDisk, AlertInode, AlertMemory:
+	case AlertDisk, AlertInode, AlertMemory, AlertCPU:
 		if threshold < 50 || threshold > 99 {
 			return AlertRuleView{}, invalid("threshold", "must be between 50 and 99 percent")
 		}

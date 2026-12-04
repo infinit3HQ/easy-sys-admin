@@ -3501,6 +3501,20 @@ components:
         rebootPackages: { type: array, items: { type: string } }
         failedUnits: { type: array, items: { type: string } }
         docker: { $ref: '#/components/schemas/DockerSummary' }
+        topProcess: { $ref: '#/components/schemas/TopProcess' }
+
+    TopProcess:
+      x-go-type: proto.TopProcess
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/hostops/proto }
+      type: object
+      description: The process that used the most CPU during the one-second sample. Its name comes from the kernel and is 15 characters at most. No command line is read.
+      required: [pid, name, cpuPercent, ageSeconds]
+      properties:
+        pid: { type: integer }
+        name: { type: string }
+        parent: { type: string, description: The name of its parent process. }
+        cpuPercent: { type: number, format: double, description: 'Its share of all CPUs together, so one busy core of four is 25.' }
+        ageSeconds: { type: integer, format: int64 }
 
     Disk:
       x-go-type: proto.Disk
@@ -3788,6 +3802,52 @@ components:
           description: 'Issues in the compose files on the server, critical first. A critical one also opens a risky_service alert. A warning is shown here only.'
         composeRead: { type: boolean, description: False when the last report could not read every compose file a running project uses. compose is then the list from the last report that could. }
         composeFiles: { type: integer, description: How many compose files the last complete report read. }
+        staleSockets:
+          type: array
+          items: { type: string }
+          description: Running containers whose mounted Docker socket is not the one the host has now. Each is also a finding in defences.
+        defences: { $ref: '#/components/schemas/DefenceSummary' }
+
+    DefenceSummary:
+      x-go-type: fleet.DefenceSummary
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      description: The hourly defences check. It looks for protection that looks fine and is not working. It only reads.
+      required: [checkedAt, attemptedAt, stale, ready, gaps, checked, findings, unclaimed]
+      properties:
+        checkedAt: { type: string, format: date-time, description: When a report was last read. The zero time when none has been. }
+        attemptedAt: { type: string, format: date-time }
+        stale: { type: boolean, description: True when no report has been read for 3 hours. }
+        ready: { type: boolean, description: False when the helper is too old for the defences action. Reinstall it. }
+        gaps:
+          type: array
+          items: { type: string }
+          description: 'Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, or last check. The findings of such a part are the ones from the last report that could read it.'
+        checked:
+          type: array
+          items: { type: string }
+          description: What was found installed and looked at, such as crowdsec, fail2ban, or a saved rules file. A tool that is not installed is not listed and has no finding.
+        findings:
+          type: array
+          items: { $ref: '#/components/schemas/DefenceFinding' }
+          description: Critical first. Each one opens a defence alert. The stale Docker sockets from the watch check are included.
+        unclaimed:
+          type: array
+          items: { $ref: '#/components/schemas/WatchFinding' }
+          description: Apps whose first-run setup page still waits for whoever arrives first. Each opens a critical risky_service alert.
+
+    DefenceFinding:
+      x-go-type: fleet.DefenceFinding
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      required: [subject, code, severity, message]
+      properties:
+        subject: { type: string }
+        code:
+          type: string
+          description: 'One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket.'
+        severity: { type: string, enum: [warning, critical], description: A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk. }
+        message: { type: string, description: 'Names a path, a fingerprint, a package, or a count. It never holds key material, rule text, or log lines.' }
 
     ComposeFinding:
       x-go-type: fleet.ComposeFinding
@@ -4508,7 +4568,7 @@ components:
       required: [id, kind, enabled, threshold, forMinutes]
       properties:
         id: { type: integer, format: int64 }
-        kind: { type: string, enum: [disk, inode, memory, unreachable, failed_unit, container, reboot_required, cert_expiry, run_failed, host_key, exposure, new_port, new_key, security_update, risky_service, risky_container, unknown_login, startup_item] }
+        kind: { type: string, enum: [disk, inode, memory, cpu, unreachable, failed_unit, container, reboot_required, cert_expiry, run_failed, host_key, exposure, new_port, new_key, security_update, risky_service, risky_container, unknown_login, startup_item, defence] }
         enabled: { type: boolean }
         threshold: { type: number, format: double, description: 'Percent for disk, inode, and memory; days for cert_expiry; unused otherwise.' }
         forMinutes: { type: integer, description: How long the condition must hold before the alert fires. }

@@ -3025,6 +3025,21 @@ export interface components {
             rebootPackages?: string[];
             failedUnits: string[];
             docker?: components["schemas"]["DockerSummary"];
+            topProcess?: components["schemas"]["TopProcess"];
+        };
+        /** @description The process that used the most CPU during the one-second sample. Its name comes from the kernel and is 15 characters at most. No command line is read. */
+        TopProcess: {
+            pid: number;
+            name: string;
+            /** @description The name of its parent process. */
+            parent?: string;
+            /**
+             * Format: double
+             * @description Its share of all CPUs together, so one busy core of four is 25.
+             */
+            cpuPercent: number;
+            /** Format: int64 */
+            ageSeconds: number;
         };
         Disk: {
             mount: string;
@@ -3237,6 +3252,43 @@ export interface components {
             composeRead: boolean;
             /** @description How many compose files the last complete report read. */
             composeFiles: number;
+            /** @description Running containers whose mounted Docker socket is not the one the host has now. Each is also a finding in defences. */
+            staleSockets?: string[];
+            defences?: components["schemas"]["DefenceSummary"];
+        };
+        /** @description The hourly defences check. It looks for protection that looks fine and is not working. It only reads. */
+        DefenceSummary: {
+            /**
+             * Format: date-time
+             * @description When a report was last read. The zero time when none has been.
+             */
+            checkedAt: string;
+            /** Format: date-time */
+            attemptedAt: string;
+            /** @description True when no report has been read for 3 hours. */
+            stale: boolean;
+            /** @description False when the helper is too old for the defences action. Reinstall it. */
+            ready: boolean;
+            /** @description Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, or last check. The findings of such a part are the ones from the last report that could read it. */
+            gaps: string[];
+            /** @description What was found installed and looked at, such as crowdsec, fail2ban, or a saved rules file. A tool that is not installed is not listed and has no finding. */
+            checked: string[];
+            /** @description Critical first. Each one opens a defence alert. The stale Docker sockets from the watch check are included. */
+            findings: components["schemas"]["DefenceFinding"][];
+            /** @description Apps whose first-run setup page still waits for whoever arrives first. Each opens a critical risky_service alert. */
+            unclaimed: components["schemas"]["WatchFinding"][];
+        };
+        DefenceFinding: {
+            subject: string;
+            /** @description One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket. */
+            code: string;
+            /**
+             * @description A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk.
+             * @enum {string}
+             */
+            severity: "warning" | "critical";
+            /** @description Names a path, a fingerprint, a package, or a count. It never holds key material, rule text, or log lines. */
+            message: string;
         };
         ComposeFinding: {
             subject: string;
@@ -3883,7 +3935,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "disk" | "inode" | "memory" | "unreachable" | "failed_unit" | "container" | "reboot_required" | "cert_expiry" | "run_failed" | "host_key" | "exposure" | "new_port" | "new_key" | "security_update" | "risky_service" | "risky_container" | "unknown_login" | "startup_item";
+            kind: "disk" | "inode" | "memory" | "cpu" | "unreachable" | "failed_unit" | "container" | "reboot_required" | "cert_expiry" | "run_failed" | "host_key" | "exposure" | "new_port" | "new_key" | "security_update" | "risky_service" | "risky_container" | "unknown_login" | "startup_item" | "defence";
             enabled: boolean;
             /**
              * Format: double

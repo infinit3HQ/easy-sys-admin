@@ -37,6 +37,7 @@ func (h *Host) Status(ctx context.Context) (proto.Status, error) {
 
 	// CPU: two samples one second apart.
 	a, errA := h.cpuTimes()
+	procsA := h.procTimes()
 	select {
 	case <-ctx.Done():
 		return s, ctx.Err()
@@ -46,6 +47,7 @@ func (h *Host) Status(ctx context.Context) (proto.Status, error) {
 	if errA == nil && errB == nil && b.total > a.total {
 		busy := float64((b.total - b.idle) - (a.total - a.idle))
 		s.CPUPercent = round1(100 * busy / float64(b.total-a.total))
+		s.TopProcess = h.topProcess(procsA, h.procTimes(), b.total-a.total)
 	}
 
 	if raw, err := h.readFile("/proc/loadavg"); err == nil {
@@ -296,3 +298,85 @@ func uniqueLines(s string) []string {
 }
 
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }
+
+// procSample is one process at one moment, from /proc/<pid>/stat.
+type procSample struct {
+	name   string
+	parent int
+	ticks  uint64
+	start  uint64
+}
+
+// procTimes reads the CPU time of every process. A process that exits
+// while it is read is skipped.
+func (h *Host) procTimes() map[int]procSample {
+	out := map[int]procSample{}
+	entries, err := os.ReadDir(h.path("/proc"))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(h.path("/proc/" + e.Name() + "/stat"))
+		if err != nil {
+			continue
+		}
+		// "pid (name with spaces) state ppid ... utime stime ... starttime"
+		line := string(raw)
+		open, shut := strings.IndexByte(line, '('), strings.LastIndexByte(line, ')')
+		if open < 0 || shut < open {
+			continue
+		}
+		f := strings.Fields(line[shut+1:])
+		if len(f) < 20 {
+			continue
+		}
+		p := procSample{name: line[open+1 : shut]}
+		p.parent, _ = strconv.Atoi(f[1])
+		utime, _ := strconv.ParseUint(f[11], 10, 64)
+		stime, _ := strconv.ParseUint(f[12], 10, 64)
+		p.ticks = utime + stime
+		p.start, _ = strconv.ParseUint(f[19], 10, 64)
+		out[pid] = p
+	}
+	return out
+}
+
+// topProcess picks the process that used the most CPU between two
+// samples. total is the CPU time of the whole machine in the same span.
+func (h *Host) topProcess(a, b map[int]procSample, total uint64) *proto.TopProcess {
+	if total == 0 {
+		return nil
+	}
+	best, bestTicks := 0, uint64(0)
+	for pid, pb := range b {
+		pa, ok := a[pid]
+		if !ok || pa.start != pb.start || pb.ticks <= pa.ticks {
+			continue
+		}
+		if d := pb.ticks - pa.ticks; d > bestTicks {
+			best, bestTicks = pid, d
+		}
+	}
+	if best == 0 {
+		return nil
+	}
+	p := b[best]
+	top := &proto.TopProcess{PID: best, Name: trimTo(printable(p.name), 64), CPUPercent: round1(100 * float64(bestTicks) / float64(total))}
+	if parent, ok := b[p.parent]; ok {
+		top.Parent = trimTo(printable(parent.name), 64)
+	}
+	// starttime is in clock ticks since boot, 100 a second on Linux.
+	if raw, err := h.readFile("/proc/uptime"); err == nil {
+		if f := strings.Fields(string(raw)); len(f) > 0 {
+			up, _ := strconv.ParseFloat(f[0], 64)
+			if age := int64(up) - int64(p.start/100); age > 0 {
+				top.AgeSeconds = age
+			}
+		}
+	}
+	return top
+}

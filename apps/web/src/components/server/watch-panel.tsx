@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { DefenceSummary } from '@esa/api'
 import { q } from '#/lib/queries'
 import { ErrorBanner, Notice, Panel, cn } from '#/components/kit'
 import { Ago } from '#/components/time'
@@ -11,6 +12,14 @@ const gapText: Record<string, string> = {
   'startup items': 'startup files',
   'compose files': 'compose files',
   'last check': 'anything, because the last check got no answer',
+  'container events': 'Docker events',
+  'key options': 'SSH key options',
+  'saved firewall rules': 'saved firewall rules',
+  crowdsec: 'CrowdSec',
+  fail2ban: 'fail2ban',
+  'ban lists': 'ban lists',
+  'package sources': 'package sources',
+  'setup pages': 'setup pages',
 }
 
 /** The watch check: what would let someone take the server, read every 5 minutes. */
@@ -149,8 +158,88 @@ export function WatchPanel({ serverId }: { serverId: number }) {
             critical issue opens an alert. A warning is shown here only. No
             value from a file leaves the server.
           </p>
+          <Defences d={w.defences} />
         </>
       )}
     </Panel>
+  )
+}
+
+/** The hourly check for protection that looks fine and is not working. */
+function Defences({ d }: { d?: DefenceSummary }) {
+  const never = !d || new Date(d.attemptedAt).getFullYear() < 2000
+  const read = d && new Date(d.checkedAt).getFullYear() >= 2000
+  const gaps = (d?.gaps ?? []).filter((g) => g !== 'helper')
+  const rows = d
+    ? [...d.unclaimed.map((f) => ({ ...f, code: 'unclaimed' })), ...d.findings]
+    : []
+  return (
+    <>
+      <h3 className="mt-4 text-sm font-medium">
+        Defences that are not working
+      </h3>
+      {rows.length > 0 && (
+        <ul className="mt-1 divide-y divide-line">
+          {rows.map((f) => (
+            <li key={f.subject} className="flex gap-3 py-2 text-sm">
+              <span
+                className={cn(
+                  'w-16 shrink-0 text-xs uppercase',
+                  f.severity === 'critical' ? 'text-fail' : 'text-warn',
+                )}
+              >
+                {f.severity}
+              </span>
+              <span className="min-w-0 break-words">
+                {f.message}.
+                {f.severity === 'critical' &&
+                  ' esa will not reboot this server while this is open.'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {never ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          No hourly check yet. Nothing here is a clean result.
+        </p>
+      ) : !d.ready ? (
+        <p className="mt-1 text-sm text-warn">
+          This helper is too old for the hourly defences check. Reinstall it
+          from the settings tab.
+        </p>
+      ) : (
+        <>
+          {rows.length === 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {read && !d.stale
+                ? 'None seen in the last hourly check.'
+                : 'Unknown. The hourly check has not been read lately.'}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {d.stale ? 'Stale. Last read ' : 'Last read '}
+            <Ago iso={d.checkedAt} />
+            {d.checked.length > 0 && ` · looked at ${d.checked.join(', ')}`}
+          </p>
+          {gaps.length > 0 && (
+            <p className="mt-1 text-xs text-warn">
+              Not read this time: {gaps.map((g) => gapText[g] ?? g).join(', ')}.
+              A missing finding is not a clean result.
+            </p>
+          )}
+        </>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">
+        Once an hour esa checks for SSH keys whose options do not stop a
+        command, saved firewall rules that will not load or differ from the live
+        ones, CrowdSec or fail2ban running without reading or enforcing, bans on
+        your own addresses, packages and sources that get no updates, a
+        logrotate error, and a Portainer setup page nobody has claimed. The
+        watch check adds containers holding a Docker socket that Docker has
+        replaced. A tool that is not installed has no finding. esa only reads
+        and changes nothing.
+      </p>
+    </>
   )
 }
