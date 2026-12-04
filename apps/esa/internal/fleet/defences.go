@@ -248,10 +248,9 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 		sum.Findings = append(sum.Findings, DefenceFinding{Subject: subject, Code: code, Severity: severity, Message: trimRunes(message, 600)})
 	}
 	var packages []string
+	// A gap keeps what was known. What the report did see is still added:
+	// a part that was read only in part can hold a real finding.
 	for _, f := range rep.Findings {
-		if hasGap(rep.Gaps, defenceGapOf(f.Code)) {
-			continue
-		}
 		switch f.Code {
 		case proto.DefenceLooseKey:
 			who := f.Subject
