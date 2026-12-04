@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -103,6 +104,13 @@ type condition struct {
 // new conditions become pending, pending ones fire after the rule's
 // duration, and alerts whose condition is gone resolve.
 func (s *Service) evaluateAlerts(ctx context.Context, srv store.Server, state *store.ServerState) {
+	// One evaluation per server at a time. A poll and the background
+	// defences check can both get here, and two that read the open alerts
+	// together would each open, and send, the same one.
+	lock, _ := s.alertLocks.LoadOrStore(srv.ID, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
 	rules, err := s.rules(ctx, srv.AccountID)
 	if err != nil {
 		s.log.Error("load alert rules", "err", err)

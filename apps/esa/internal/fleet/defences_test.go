@@ -83,6 +83,12 @@ func TestSummarizeDefences(t *testing.T) {
 	if len(after.Unclaimed) != 1 {
 		t.Errorf("a setup page that was not asked was cleared: %+v", after.Unclaimed)
 	}
+	// One Portainer answered and another did not: the one kept from
+	// before and seen again is listed once.
+	next.Findings = []proto.DefenceFinding{{Code: proto.DefenceUnclaimed, Subject: "portainer portainer", Detail: "Portainer on port 9443 has no administrator yet"}}
+	if again := summarizeDefences(after, next, own, now.Add(2*time.Hour)); len(again.Unclaimed) != 1 {
+		t.Errorf("unclaimed listed %d times", len(again.Unclaimed))
+	}
 }
 
 func openAlerts(t *testing.T, s *Service, serverID int64, kind AlertKind) map[string]store.Alert {
