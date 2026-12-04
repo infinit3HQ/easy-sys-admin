@@ -56,7 +56,19 @@ Chosen on 17 November 2026 under the owner's instruction to decide for security 
 
 The Grype/Trivy comparison is complete. Grype remains optional and operator-supplied; scanners and vulnerability databases are not redistributed by esa. Hosted retention is 365 days for audit rows and 90 days for resolved notices and superseded scan history once explicitly enabled. Unresolved notices, latest scan evidence, run reports, and backup receipts remain. The privacy page publishes this scope. Both retention settings default off.
 
-## Production and nightly build channels
+## The watch check
+
+Chosen on 4 December 2026 after the intrusion described in [architecture.md](architecture.md#the-watch-check).
+
+- Detection is a poll, every 5 minutes and at once after a reboot. A resident process that streams Docker and file events would be faster, but it would add a long-running root process to every server. The helper stays on-demand.
+- A dangerous standing state is reported even when it was there at enrollment. The existing new-socket rule only reports change, so a port that had been open for months was never a notice. `risky_service` does not have a baseline.
+- Containers, keys, and startup files do have one. The first complete read is trusted, and only change is reported. Reporting every Docker socket mount on a server that has run Traefik for a year would teach people to ignore the list.
+- esa does not respond on its own. It will not remove a key, stop a container, or block an address. A wrong automatic response on a production server costs more than a few minutes of a person reading a notice, and the roadmap rule against automatic key and firewall changes stands.
+- The one thing esa refuses is its own reboot of a server that has a critical risky service open, because the reboot is what triggered the takeover. A person can override it by accepting the notice as a risk with a reason.
+- The watch report holds no file contents and no environment values. Reading every `.env` file to list secrets after an incident was considered and left out: it would make the helper a secret reader.
+- Compose files are read for risky settings, and only a setting that hands over the host opens an alert. A mounted Docker socket or a password written in the file is in most compose files, so it is a warning on the security tab. An alert for each would train people to ignore alerts.
+- The compose check reports the name of an environment variable that holds a secret, never its value. That keeps the helper from becoming a secret reader while still pointing at the line to fix.
+- Outbound connection tracking and file-read auditing need auditd or eBPF. They are not planned.
 
 The owner requested both channels on Server One using the existing runner. Every change merges to `nightly` first and reaches `main` only by a later promotion. If `main` has moved ahead, `nightly` is reset to `main` so the preview contains the production commits. Main publishes stable images and deploys production after checks. Nightly publishes preview images and deploys its own project, database, keys, and sign-in allow list. Both images must build before channel aliases move. Deployments pin digests rather than pulling a moving tag. The first nightly account is claimed locally before the web route is exposed. Shared-host nightly services have resource limits, but a shared Docker daemon is not a security boundary against hostile code. PRs never reach this runner. Public GHCR images and source builds remain two equal self-hosting options.
 

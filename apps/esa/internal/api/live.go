@@ -120,6 +120,18 @@ func (h *Handlers) GetServerSecurity(ctx context.Context, req GetServerSecurityR
 	return GetServerSecurity200JSONResponse(r), nil
 }
 
+func (h *Handlers) GetServerWatch(ctx context.Context, req GetServerWatchRequestObject) (GetServerWatchResponseObject, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := h.fleet.GetWatch(ctx, a, req.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	return GetServerWatch200JSONResponse(r), nil
+}
+
 func (h *Handlers) GetServerJobs(ctx context.Context, req GetServerJobsRequestObject) (GetServerJobsResponseObject, error) {
 	a, err := actor(ctx)
 	if err != nil {

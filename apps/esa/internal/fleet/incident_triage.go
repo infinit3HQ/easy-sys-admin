@@ -129,7 +129,7 @@ func (s *Service) incidentView(a Actor, r store.SecurityIncident) IncidentView {
 }
 
 func protectedIncident(r store.SecurityIncident) bool {
-	return r.Kind == string(AlertHostKey) || r.Kind == string(AlertNewKey) || r.Kind == "access" || r.Kind == "vuln" || (r.Kind == string(AlertExposure) && (r.Subject == "empty-password" || r.Subject == "extra-root"))
+	return r.Kind == string(AlertHostKey) || r.Kind == string(AlertNewKey) || r.Kind == "access" || r.Kind == "vuln" || r.Kind == string(AlertUnknownLogin) || (r.Kind == string(AlertExposure) && (r.Subject == "empty-password" || r.Subject == "extra-root"))
 }
 
 // ownIncident loads a notice of the actor's own space for a triage change.

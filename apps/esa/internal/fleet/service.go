@@ -138,8 +138,12 @@ type Service struct {
 
 	// exposureBudget is how many exposure reports this poll cycle may start.
 	exposureBudget atomic.Int32
-	advisoryFeed   string
-	scanner        string
+	// watchBudget is the same for scheduled watch checks.
+	watchBudget atomic.Int32
+	// watchLocks holds one mutex per server id for the watch check.
+	watchLocks   sync.Map
+	advisoryFeed string
+	scanner      string
 	// scanDBAt is when the scanner's database was last updated.
 	scanDBAt        time.Time
 	auditRetention  time.Duration

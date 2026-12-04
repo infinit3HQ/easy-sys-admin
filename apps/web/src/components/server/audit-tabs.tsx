@@ -16,6 +16,7 @@ import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { useServerAccess } from '#/components/server/use-access'
 import { ReachabilityPanel } from '#/components/server/reachability-panel'
+import { WatchPanel } from '#/components/server/watch-panel'
 import { ScanPanel } from '#/components/server/scan-panel'
 import {
   Table,
@@ -396,6 +397,7 @@ export function SecurityTab({ serverId }: { serverId: number }) {
   if (r.isLoading)
     return (
       <>
+        <WatchPanel serverId={serverId} />
         <ReachabilityPanel serverId={serverId} />
         <Loading />
       </>
@@ -403,6 +405,7 @@ export function SecurityTab({ serverId }: { serverId: number }) {
   if (r.error || !r.data)
     return (
       <>
+        <WatchPanel serverId={serverId} />
         <ReachabilityPanel serverId={serverId} />
         <ErrorBanner error={r.error} />
       </>
@@ -411,6 +414,7 @@ export function SecurityTab({ serverId }: { serverId: number }) {
   const exposed = (a: string) => a === '0.0.0.0' || a === '::' || a === '*'
   return (
     <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+      <WatchPanel serverId={serverId} />
       <ReachabilityPanel serverId={serverId} />
       {d.gaps.includes('helper') && (
         <Notice className="xl:col-span-2">

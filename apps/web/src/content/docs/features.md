@@ -93,6 +93,17 @@ A group with two or more servers that have a current exposure summary lists wher
 
 An alert fires after its condition has held for the duration you set, and it resolves when the condition clears. Kinds include disk, inodes, memory, unreachable, failed unit, unhealthy container, certificate expiry, failed run, host key change, exposure, a new socket on all interfaces, a new SSH key, and security updates that have been waiting. Exposure is off until you enable it. The new-port and new-key notices fire once. An admin can mark them reviewed or snooze them for at most 7 days. A snooze comes back on its own. A later event for the same thing opens it again. Reviewing or snoozing does not change the server. Notifications are stored before they are sent, and a restart retries them. Five failures leave the delivery marked dead. A maintenance window quiets ordinary notices and does not hide a host key change or a new SSH key. A security update alerts after the number of days you set, 7 by default.
 
+Every 5 minutes, and right after a server reboots, a watch check looks for four more things. It is on by default.
+
+- A risky service: the Docker API on TCP port 2375, a Portainer agent published without `AGENT_SECRET`, or a database or cache on an address that is not private. This one is reported even when it was already there at the first check, and esa will not reboot the server while a critical one is open. Accept the notice as a risk, with a reason, when a cloud firewall closes the port.
+- A new container that can reach the host: privileged, on the host network or PID namespace, or with the host disk, the Docker socket, or an `.ssh` directory mounted.
+- An SSH login with a key that is in none of that login's key files, or with a key added in the last 72 hours, or root logging in without a key. This notice cannot be snoozed.
+- A new or changed startup file: a systemd unit, a cron file, or a program in `/usr/local/bin`.
+
+The same check reads the compose files on the server: the ones running projects were started from, and the ones in `/opt`, `/srv`, `/root`, `/docker`, `/data` and home directories. A service that runs privileged, shares the host's processes, mounts a sensitive host path for writing, or publishes a Portainer agent without `AGENT_SECRET` opens an alert. A mounted Docker socket, a database published to every address, and a password written in the file are listed on the server's security tab as warnings. esa reports the name of the variable, never its value.
+
+The first check of containers, keys, and startup files sets the baseline and sends nothing. The check reads bind addresses and cannot see a cloud firewall. It polls, so a container that starts and is removed within 5 minutes is missed. It never changes the server. The server's security tab shows the last check and what it could not read. The helper on older servers needs a reinstall first.
+
 A socket notice resolves when a complete check no longer sees any of its recorded sockets. A grouped notice keeps the full list even when its message shows only eight sockets. A failed socket or Docker-port read leaves the notice open. Older grouped notices without a stored list stay open because esa cannot tell whether every socket has gone. Resolution does not prove that the port is unreachable.
 
 Channels are ntfy, a generic webhook, Discord, Slack, and email. You can send a test message. Certificate checks are a list of TLS endpoints the control plane connects to.
