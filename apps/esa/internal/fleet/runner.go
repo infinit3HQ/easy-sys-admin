@@ -599,8 +599,11 @@ func (s *Service) followUpgrade(ctx context.Context, run store.Run, rs *store.Ru
 	detail := map[string]any{"upgrade": res}
 	if res.RebootRequired && o.RebootIfRequired {
 		var srv store.Server
-		s.db.WithContext(ctx).Where("id = ?", rs.ServerID).Take(&srv)
-		if srv.HostsControlPlane {
+		if err := s.db.WithContext(ctx).Where("id = ?", rs.ServerID).Take(&srv).Error; err != nil {
+			// Without the server the reboot gate cannot be checked.
+			s.log.Error("load server before reboot", "server_id", rs.ServerID, "err", err)
+			detail["reboot"] = "skipped: esa could not check whether a reboot is safe"
+		} else if srv.HostsControlPlane {
 			detail["reboot"] = "skipped: this server hosts the control plane"
 		} else if why := s.rebootBlockers(ctx, srv); len(why) > 0 {
 			detail["reboot"] = "skipped: " + rebootRefusal(why)

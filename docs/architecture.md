@@ -262,6 +262,11 @@ Rules for the check itself:
 
 - The first complete read of containers, keys, and startup files sets the baseline and sends nothing. A partial read never becomes a baseline.
 - A part the helper could not read is a named gap. A gap opens nothing new for that part and resolves nothing. With a container or socket gap, the stored findings are the ones from the last complete read.
+- A check that gets no answer keeps the last findings, adds a `last check` gap, and clears the flags that say the lists are complete. One check runs per server at a time, so an older report is not saved over a newer one.
+- When the alert rules cannot be read, nothing is judged and nothing becomes the baseline.
+- When the server's clock goes back past the login cursor, the cursor starts over and every login returned is judged again. A login that already has a notice does not open another.
+- A key login whose key is in no file waits for the first access report, and the journal is read again from that login.
+- The helper spends at most 25 seconds describing containers. The rest are reported as not inspected, which is a container gap.
 - A summary with no report for 30 minutes is stale, and an old helper is not ready. Neither resolves a finding, and neither is shown as clean.
 - A key login is judged only when that login's key files were read. One broken key file hides its owner only, and the journal is read again from that login next time, up to 24 hours back. Root logging in without a key needs no key file and is always judged.
 - "In none of the key files" is claimed only when the last access report read every key source. With a custom `AuthorizedKeysFile`, an `AuthorizedKeysCommand`, or SSH certificates, that rule stays silent. A certificate login is never judged.
@@ -280,7 +285,7 @@ The same report covers compose files. The helper reads the files that running pr
 
 A warning sends no alert because nearly every compose file has one. A compose finding never blocks a reboot: the running service has its own finding, and that one does. A file of a running project that cannot be read or parsed is a `compose files` gap, and the last complete list stays. The check does not follow `extends` or `include`, does not read env files, and skips a port or path that depends on a `${VARIABLE}`.
 
-`rebootBlockers` reads the open critical `risky_service` alerts of a server. A reboot run fails that server with the reason, and an update run leaves it without the reboot. An alert still inside its firing delay blocks as well: the delay is about when to notify. Its notice opens when the finding is first seen, so it can be accepted before the notification goes out. When the alerts cannot be read, the reboot is refused too. A person can accept the notice as a risk, for example when a cloud firewall closes the port, and the reboot then goes ahead.
+`rebootBlockers` reads the open critical `risky_service` alerts of a server. A reboot run fails that server with the reason, and an update run leaves it without the reboot. An alert still inside its firing delay blocks as well: the delay is about when to notify. Its notice opens when the finding is first seen, so it can be accepted before the notification goes out. When the alerts cannot be read, the reboot is refused too. An acceptance that has run out no longer counts, even before anything has reopened the notice. A person can accept the notice as a risk, for example when a cloud firewall closes the port, and the reboot then goes ahead.
 
 What the check does not do: it polls, so a container started with `--rm` that exits within the interval is not seen. It reads bind addresses, not what a cloud firewall lets through. It does not see a named volume that is a bind mount in disguise, and it does not track `/usr/lib/systemd/system`, which package updates rewrite all the time. A package update that changes a tracked file outside an esa update run sends a notice. It does not watch outbound connections or which files a session reads. It changes nothing on the server. After someone has root on a server, they can change what the helper reports, so the first signals are the ones to act on.
 

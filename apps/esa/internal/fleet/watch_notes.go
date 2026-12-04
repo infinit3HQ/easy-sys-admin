@@ -212,6 +212,13 @@ func (s *Service) noteLogins(ctx context.Context, srv store.Server, rule store.A
 	if hasGap(rep.Gaps, proto.GapWatchLogins) {
 		return nil
 	}
+	if !rep.ReadAt.IsZero() && rep.ReadAt.Before(known.LoginsThrough) {
+		// The server's clock went back past the cursor. A login made
+		// since then has an earlier time than the cursor, so start over
+		// and judge everything the helper returns. A login that already
+		// has a notice does not open another.
+		known.LoginsThrough = time.Time{}
+	}
 	var fresh []proto.SSHLogin
 	for _, l := range rep.Logins {
 		if l.At.After(known.LoginsThrough) {
@@ -237,7 +244,11 @@ func (s *Service) noteLogins(ctx context.Context, srv store.Server, rule store.A
 		through = rep.ReadAt.Add(-2 * time.Second)
 	}
 	for _, l := range fresh {
-		if l.Method == "publickey" && !l.Certificate && blind(l.User) {
+		// A key login waits when its key files were not read, and when
+		// its key is in no file and the access report that would say
+		// whether the files are the whole answer has not come yet.
+		waits := blind(l.User) || (!ex.Ready && !cur[l.User+" "+l.Fingerprint])
+		if l.Method == "publickey" && !l.Certificate && waits {
 			if before := l.At.Add(-time.Second); !held || before.Before(through) {
 				through, held = before, true
 			}
@@ -267,7 +278,7 @@ func (s *Service) noteLogins(ctx context.Context, srv store.Server, rule store.A
 		switch {
 		case l.Certificate:
 		case l.Method == "publickey" && l.Fingerprint != "":
-			if blind(l.User) || (l.User == srv.Username && slices.Contains(own, l.Fingerprint)) {
+			if blind(l.User) || (!ex.Ready && !cur[id]) || (l.User == srv.Username && slices.Contains(own, l.Fingerprint)) {
 				continue
 			}
 			at, isNew := known.KeySeen[id]

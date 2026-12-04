@@ -461,3 +461,17 @@ func TestACappedComposeScanIsAGap(t *testing.T) {
 		t.Error("a scan that stopped at its directory limit was reported as complete, so a file it did not reach would lose its finding")
 	}
 }
+
+func TestAnUndescribedContainerIsNotASocketGap(t *testing.T) {
+	h := watchFixture(t)
+	h.Docker = watchDocker(t, []map[string]any{
+		{"Id": plainID, "Names": []string{"/web"}, "Image": "nginx", "State": "running", "Created": 1790000000, "Labels": map[string]string{}},
+	}, map[string]map[string]any{})
+	rep, err := h.Watch(context.Background(), 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(rep.Gaps, proto.GapWatchContainers) || slices.Contains(rep.Gaps, proto.GapWatchSockets) {
+		t.Fatalf("gaps %v, want a container gap and a complete socket read", rep.Gaps)
+	}
+}

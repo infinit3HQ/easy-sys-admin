@@ -1,6 +1,8 @@
 package fleet
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -179,7 +181,7 @@ func serviceFindings(rep proto.WatchReport) []WatchFinding {
 		for _, name := range strings.Split(l.Container, ", ") {
 			img := imageName(images[name])
 			if img == "docker-socket-proxy" {
-				add("docker-api "+sock, "critical", "container "+name+" publishes a Docker socket proxy on "+at+". Anyone who reaches it can control Docker")
+				add("docker-socket-proxy "+sock, "critical", "container "+name+" publishes a Docker socket proxy on "+at+". Anyone who reaches it can control Docker")
 				continue
 			}
 			if label, ok := dataImages[img]; ok {
@@ -255,7 +257,7 @@ func riskyContainers(list []proto.WatchContainer) []WatchContainer {
 		case c.SwarmService != "":
 			who = "swarm service " + c.SwarmService
 		}
-		v.Identity = trimRunes(who+": "+strings.Join(risks, ", "), 200)
+		v.Identity = boundedSubject(who + ": " + strings.Join(risks, ", "))
 		out = append(out, v)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Identity < out[j].Identity })
@@ -344,4 +346,14 @@ func composeFindings(issues []proto.ComposeIssue) []ComposeFinding {
 		return out[i].Subject < out[j].Subject
 	})
 	return out
+}
+
+// boundedSubject keeps a subject within 200 runes. A longer one ends in a
+// digest of the whole text, so a change past the cut is still a change.
+func boundedSubject(full string) string {
+	if len([]rune(full)) <= 200 {
+		return full
+	}
+	sum := sha256.Sum256([]byte(full))
+	return trimRunes(full, 180) + " #" + hex.EncodeToString(sum[:8])
 }

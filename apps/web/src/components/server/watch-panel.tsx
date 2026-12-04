@@ -10,6 +10,7 @@ const gapText: Record<string, string> = {
   'authorized keys': 'key files',
   'startup items': 'startup files',
   'compose files': 'compose files',
+  'last check': 'anything, because the last check got no answer',
 }
 
 /** The watch check: what would let someone take the server, read every 5 minutes. */
