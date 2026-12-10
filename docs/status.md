@@ -217,7 +217,7 @@ Two-admin plans have a database guard as well as API checks. A proposal written 
 
 ## Build channels
 
-`main` is production; `nightly` is an isolated preview channel. Changes merge to `nightly` first and move to `main` only after that. If `main` is ahead, reset `nightly` to `main`. CI validates the exact commit, publishes amd64/arm64 control-plane and web images to GHCR, then deploys their exact digests through the existing Server One runner. Nightly has independent secrets, restricted sign-in, its own database/networks/project, and bounded resource use. Pull requests never publish or deploy. The self-hosting guide covers source builds and published images. The default branch schedules nightly builds from the current `nightly` revision. See [deployment.md](deployment.md).
+`main` is production; `nightly` is an isolated preview channel. Changes merge to `nightly` first and move to `main` only after that. If `main` is ahead, reset `nightly` to `main`. CI validates the exact commit, publishes amd64/arm64 control-plane and web images to GHCR, then deploys their exact digests through the existing Server One runner. Nightly has independent secrets, restricted sign-in, its own database/networks/project, and bounded resource use. Pull requests never publish or deploy. The self-hosting guide covers source builds and published images. See [deployment.md](deployment.md).
 
 ## Recent fixes
 
