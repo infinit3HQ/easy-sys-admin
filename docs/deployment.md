@@ -61,12 +61,11 @@ The control plane connects out to the SSH port of every server you add. When an 
 
 The `CI` workflow tests one exact source commit, publishes both multi-platform images to GHCR, then calls the reusable `Deploy` workflow with exact image digests. Production and nightly use the existing `esa-deploy` runner on Server One. The jobs as written run checks only for pull requests and never publish images or receive deployment secrets. A workflow file in a pull request can ask for any runner label, so on a public repository also set Settings > Actions > General > Fork pull request workflows to require approval for all outside contributors, and see [Known limits](security.md#known-limits).
 
-| Trigger                                | Source                           | Published tags                                        | Deployment environment     | Repository switch             |
-| -------------------------------------- | -------------------------------- | ----------------------------------------------------- | -------------------------- | ----------------------------- |
-| Push to `main`                         | That commit on `main`            | `stable`, `latest`, `sha-<full-commit>`               | `production`               | `DEPLOY_ENABLED=true`         |
-| Push to `nightly`                      | That commit on `nightly`         | `nightly`, dated nightly, `nightly-sha-<full-commit>` | `nightly`                  | `NIGHTLY_DEPLOY_ENABLED=true` |
-| Daily at 22:17 UTC, 03:47 Asia/Colombo | Current `nightly` commit         | Nightly tags                                          | `nightly`                  | `NIGHTLY_DEPLOY_ENABLED=true` |
-| Run `CI` manually                      | Selected `main` or `nightly` ref | That channel's tags                                   | That channel's environment | Same switch as a push         |
+| Trigger           | Source                           | Published tags                                        | Deployment environment     | Repository switch             |
+| ----------------- | -------------------------------- | ----------------------------------------------------- | -------------------------- | ----------------------------- |
+| Push to `main`    | That commit on `main`            | `stable`, `latest`, `sha-<full-commit>`               | `production`               | `DEPLOY_ENABLED=true`         |
+| Push to `nightly` | That commit on `nightly`         | `nightly`, dated nightly, `nightly-sha-<full-commit>` | `nightly`                  | `NIGHTLY_DEPLOY_ENABLED=true` |
+| Run `CI` manually | Selected `main` or `nightly` ref | That channel's tags                                   | That channel's environment | Same switch as a push         |
 
 Every change lands on `nightly` first. Merge the pull request into `nightly` and let that preview deploy, then open a pull request from `nightly` to `main`. Do not merge a feature straight into `main`. Release tags are cut from `main` after that promotion. If `main` is ahead of `nightly`, reset `nightly` to `main` so the preview branch contains every production commit:
 
@@ -76,7 +75,7 @@ git push --force origin main:nightly
 
 The control-plane package is `ghcr.io/infinit3hq/easy-sys-admin-control-plane`. The web package is `ghcr.io/infinit3hq/easy-sys-admin-web`. Both publish Linux amd64 and arm64, source/revision/licence labels, provenance, and SBOM attestations. Released versions are also signed with cosign; see [Verify a release](#verify-a-release). Channel aliases move only after both builds succeed. Automated deployments always pull the exact digests from the successful build; they never rebuild source or deploy a moving tag.
 
-GitHub schedules execute the workflow file on the default branch. The daily nightly schedule becomes active when this workflow reaches `main`; the source-selection job explicitly checks out `nightly`. A push to `nightly` works immediately while the workflow is still being reviewed. The workflow change does not merge nightly application code into production.
+There is no scheduled build. The nightly preview changes only when someone pushes to `nightly` or runs `CI` by hand on it.
 
 Deployment concurrency is separate for production and nightly, and a running deployment is never cancelled. Each channel has separate environment secrets, a Compose project, database volume, and private networks. The shared self-hosted runner and Docker daemon still have host-level access; only trusted branch maintainers should be able to change these deployment workflows.
 
@@ -84,7 +83,7 @@ Deployment concurrency is separate for production and nightly, and a running dep
 
 Keep production's settings in the `production` environment and restrict that environment to `main`. Set the repository variable `DEPLOY_ENABLED=true` to permit production deployments. Production keeps project `esa`, its existing secrets, and hostname `easysysadmin.app`.
 
-Create a separate environment called `nightly`. Permit `nightly` and `main` as deployment branches, because the scheduled workflow executes from `main`. Configure:
+Create a separate environment called `nightly`. Permit only the `nightly` branch to deploy to it. Configure:
 
 | Nightly variable     | Value                                                      |
 | -------------------- | ---------------------------------------------------------- |
