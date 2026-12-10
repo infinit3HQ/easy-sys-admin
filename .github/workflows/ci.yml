@@ -6,15 +6,12 @@ on:
     branches: [main, nightly]
 
   workflow_dispatch:
-  schedule:
-    # 03:47 Asia/Colombo. GitHub schedules run from the default branch.
-    - cron: '17 22 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name == 'schedule' && 'refs/heads/nightly' || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -29,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'schedule' && 'nightly' || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - id: source
         env:
@@ -39,8 +36,8 @@ jobs:
           set -eu
           sha=$(git rev-parse HEAD)
           channel=''
-          if [ "$EVENT" = schedule ] || [ "$REF" = refs/heads/nightly ]; then channel=nightly; fi
-          if [ "$EVENT" != schedule ] && [ "$REF" = refs/heads/main ]; then channel=production; fi
+          if [ "$REF" = refs/heads/nightly ]; then channel=nightly; fi
+          if [ "$REF" = refs/heads/main ]; then channel=production; fi
           if [ "$EVENT" = pull_request ]; then channel=''; fi
           registry="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           printf 'sha=%s\nchannel=%s\nversion=%s-%s\nregistry=%s\n' "$sha" "$channel" "${channel:-pr}" "${sha%${sha#????????????}}" "$registry" >> "$GITHUB_OUTPUT"
