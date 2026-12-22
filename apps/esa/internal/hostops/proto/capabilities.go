@@ -24,6 +24,7 @@ var Features = []string{
 	FeatureRPMUpdates,
 	FeatureWatchLoginsAfter,
 	FeatureWatchEvents,
+	FeatureDefenceKex,
 }
 
 // FeatureUpgradeAllow is the --allow flag of upgrade-start.
@@ -42,6 +43,10 @@ const FeatureWatchLoginsAfter = "watch-logins-after"
 // FeatureWatchEvents is the --events-since flag of watch, and the stale
 // socket flag on each container.
 const FeatureWatchEvents = "watch-events"
+
+// FeatureDefenceKex is the list of key exchange methods sshd accepts, in
+// the defences report.
+const FeatureDefenceKex = "defences-kex"
 
 // AllowNone is the --allow value for an empty list. It is not a valid
 // package name, so it cannot be confused with one.

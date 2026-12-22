@@ -3822,7 +3822,7 @@ components:
         gaps:
           type: array
           items: { type: string }
-          description: 'Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, or last check. The findings of such a part are the ones from the last report that could read it.'
+          description: 'Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, ssh key exchange, or last check. The findings of such a part are the ones from the last report that could read it.'
         checked:
           type: array
           items: { type: string }
@@ -3835,6 +3835,22 @@ components:
           type: array
           items: { $ref: '#/components/schemas/WatchFinding' }
           description: Apps whose first-run setup page still waits for whoever arrives first. Each opens a critical risky_service alert.
+        sshKex: { $ref: '#/components/schemas/SSHKexSummary' }
+
+    SSHKexSummary:
+      x-go-type: fleet.SSHKexSummary
+      x-go-type-import: { path: github.com/nirajdilshan/easy-sys-admin/apps/esa/internal/fleet }
+      type: object
+      description: SSH key exchange on this server. Absent when nothing is known, which is not a clean result. A session made with a method that is not post-quantum can be recorded now and decrypted later.
+      required: [offered, postQuantum, session, sessionPostQuantum]
+      properties:
+        offered:
+          type: array
+          items: { type: string }
+          description: The key exchange methods sshd accepts, from its own settings. Empty when the list was not read, for example with an older helper.
+        postQuantum: { type: boolean, description: True when sshd accepts at least one post-quantum method. Meaningful only when offered is not empty. }
+        session: { type: string, description: 'The method the SSH session esa used for the last check negotiated. Empty when esa has no SSH session to this server, as with the outbound agent.' }
+        sessionPostQuantum: { type: boolean, description: True when session is a post-quantum method. }
 
     DefenceFinding:
       x-go-type: fleet.DefenceFinding
@@ -3845,7 +3861,7 @@ components:
         subject: { type: string }
         code:
           type: string
-          description: 'One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket.'
+          description: 'One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket, kex-no-post-quantum, kex-classical.'
         severity: { type: string, enum: [warning, critical], description: A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk. }
         message: { type: string, description: 'Names a path, a fingerprint, a package, or a count. It never holds key material, rule text, or log lines.' }
 

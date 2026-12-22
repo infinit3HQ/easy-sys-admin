@@ -23,7 +23,7 @@ func TestSupports(t *testing.T) {
 	if Supports([]string{"status"}, "clean") {
 		t.Fatal("an action the helper did not list was allowed")
 	}
-	if got := Missing(nil); !slices.Equal(got, []string{"recovery", "inventory", "set-control-key", "watch", "defences", FeatureUpgradeAllow, FeatureUpgradeIdempotent, FeatureRPMUpdates, FeatureWatchLoginsAfter, FeatureWatchEvents}) {
+	if got := Missing(nil); !slices.Equal(got, []string{"recovery", "inventory", "set-control-key", "watch", "defences", FeatureUpgradeAllow, FeatureUpgradeIdempotent, FeatureRPMUpdates, FeatureWatchLoginsAfter, FeatureWatchEvents, FeatureDefenceKex}) {
 		t.Fatalf("missing for a legacy helper: %v", got)
 	}
 	if got := Missing(Capabilities()); len(got) != 0 {

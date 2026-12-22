@@ -158,6 +158,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 - A container holding a Docker socket that Docker has replaced is a finding from the watch check (`TestAStaleSocketIsADefenceFinding`).
 - The first short-lived container from an image opens one notice, after a silent first read (`TestAContainerThatCameAndWentIsReportedOncePerImage`).
 - The CPU alert names the busiest process, its parent, and its age (`TestTheCPUAlertNamesTheBusiestProcess`).
+- The helper reports the key exchange methods sshd accepts, and a list it cannot read in full is a gap (`hostops/defences_kex_test.go`). The control plane opens `kex-no-post-quantum` when none is post-quantum and `kex-classical` when sshd has one and still accepts methods other than `curve25519-sha256`. A gap keeps the last list and its finding, and a server without sshd has neither (`fleet/defences_kex_test.go`). The security tab shows the method esa's own SSH session negotiated, read from the open connection (`TestPoolReportsTheNegotiatedKeyExchange`). An older helper shows the list as not read until it is reinstalled. A report with no list from an older helper, or from a server esa has just logged in to over SSH, is a gap and resolves nothing (`TestWithKexGap`). The call that reads the session from the pool inside the hourly check is not covered by a test. A helper downgraded by hand behind the outbound agent can look like a server without sshd for up to a day.
 - Missing data clears nothing: a damaged stored summary, a socket that could not be compared, a held firewall lock, a 404 from something that is not Portainer, and a detector that just started are each tested (`TestASummaryThatCannotBeReadResolvesNothing`, `TestDefencesDoNotGuess`).
 - The hourly call runs in the background. That path, and two overlapping calls for one server, are not covered by a test. `ssh-dispatch` passing the caller address is tested as a function (`TestWithCallerUsesTheAddressSSHDSaw`), not through a real sshd.
 - None of this has run on a real server. The CrowdSec, fail2ban, and dnf output formats are written from their documentation.
@@ -165,6 +166,7 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 ## Known gaps
 
 - The defences check knows one setup page (Portainer), compares only the IPv4 `INPUT` chain of iptables files, does not match a banned range against your addresses, and does not look up servers enrolled by name.
+- The key exchange check reads sshd's settings on disk with `sshd -T`. A change sshd has not loaded yet already counts, and options on the daemon's command line and other SSH servers on the host are not seen. esa's SSH client has no `sntrup761` method, so on a server whose only post-quantum method is `sntrup761` (OpenSSH before 9.9) its own session uses `curve25519-sha256`, and a server that accepts only `sntrup761` cannot be reached over SSH. The outbound agent has no SSH session, so no session method is shown for it.
 - An unreachable server is not reported as "possibly banned by its own blocker". The self-ban finding appears only while esa can still log in.
 
 - Following logs live.

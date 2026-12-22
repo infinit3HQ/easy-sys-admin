@@ -110,6 +110,7 @@ Once an hour a defences check looks for protection that looks fine and is not wo
 - Saved firewall rules that fail their own test, so the next boot comes up without them. esa will not reboot the server while this is open. Also saved rules that differ from the live ones.
 - CrowdSec that reads no log lines, has no bouncer, has one that stopped asking, or does not cover published container ports. fail2ban with no jail.
 - A ban by the server's own blocker on the address esa connects from, or on another of your servers.
+- An sshd that accepts no post-quantum key exchange method, or that has one and still accepts older methods a client may prefer. A session made with an older method can be recorded now and decrypted later. The security tab also shows the method esa's own session negotiated.
 - Installed packages that no source can update, an apt source that names another release, and a logrotate error.
 - A Portainer whose setup page nobody has claimed. This one is a critical risky service, and it blocks a reboot.
 

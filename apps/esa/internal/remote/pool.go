@@ -93,6 +93,22 @@ func (p *Pool) Len() int {
 	return len(p.conns)
 }
 
+// KeyExchange is the key exchange method the open connection to a server
+// negotiated, such as mlkem768x25519-sha256. It is empty when there is no
+// open connection.
+func (p *Pool) KeyExchange(serverID int64) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.conns[serverID]
+	if !ok {
+		return ""
+	}
+	if m, ok := c.client.Conn.(ssh.AlgorithmsConnMetadata); ok {
+		return m.Algorithms().KeyExchange
+	}
+	return ""
+}
+
 // Forget closes the connection to one server, for example after its
 // address or host key changed.
 func (p *Pool) Forget(serverID int64) {
