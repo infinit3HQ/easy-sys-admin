@@ -42,6 +42,9 @@ const (
 	GapDefenceBans     = "ban lists"
 	GapDefencePackages = "package sources"
 	GapDefenceSetup    = "setup pages"
+	// GapDefenceKex: sshd is installed and its key exchange list was not
+	// read, or the helper is too old to report it.
+	GapDefenceKex = "ssh key exchange"
 )
 
 // DefenceGapOf maps a finding code to the gap that hides it: when that
@@ -81,6 +84,10 @@ type DefenceReport struct {
 	Bans []string `json:"bans"`
 	// Caller is the address this SSH session came from, when known.
 	Caller string `json:"caller,omitempty"`
+	// SSHKex are the key exchange methods sshd accepts, in its own order.
+	// Empty when sshd is not installed, or with GapDefenceKex when the
+	// list could not be read. The control plane judges them.
+	SSHKex []string `json:"sshKex,omitempty"`
 	// Checked names what was found installed and looked at.
 	Checked []string `json:"checked"`
 	// Gaps names the parts that could not be read.

@@ -69,6 +69,8 @@ type DefenceSummary struct {
 	// Unclaimed are setup pages nobody has claimed. They are raised as
 	// risky services.
 	Unclaimed []WatchFinding `json:"unclaimed"`
+	// SSHKex is nil when nothing is known about key exchange.
+	SSHKex *SSHKexSummary `json:"sshKex,omitempty"`
 }
 
 // Stale reports whether the summary is too old to describe the server now.
@@ -78,8 +80,11 @@ func (d DefenceSummary) Stale(now time.Time) bool {
 
 // defenceGapOf returns the report gap that hides findings of a code.
 func defenceGapOf(code string) string {
-	if code == defenceSelfBan {
+	switch code {
+	case defenceSelfBan:
 		return proto.GapDefenceBans
+	case defenceKexNoPQ, defenceKexClassical:
+		return proto.GapDefenceKex
 	}
 	return proto.DefenceGapOf[code]
 }
@@ -194,7 +199,14 @@ func (s *Service) runDefences(ctx context.Context, srv store.Server, ep remote.E
 	if !ownRead {
 		rep.Gaps = append(rep.Gaps, proto.GapDefenceBans)
 	}
-	s.saveDefences(ctx, srv, summarizeDefences(prev, rep, own, now), now)
+	// The outbound agent has no SSH session from esa, so it has no method.
+	overSSH := ep.Transport == nil
+	rep = withKexGap(rep, ep.Capabilities, overSSH)
+	session := ""
+	if overSSH {
+		session = s.pool.KeyExchange(srv.ID)
+	}
+	s.saveDefences(ctx, srv, withKexSession(summarizeDefences(prev, rep, own, now), session), now)
 	return true
 }
 
@@ -234,6 +246,12 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 	}
 	if hasGap(rep.Gaps, proto.GapDefenceSetup) {
 		sum.Unclaimed = append(sum.Unclaimed, prev.Unclaimed...)
+	}
+	if hasGap(rep.Gaps, proto.GapDefenceKex) && prev.SSHKex != nil && len(prev.SSHKex.Offered) > 0 {
+		// The list is the one last read. The session is this check's own.
+		kept := *prev.SSHKex
+		kept.Session, kept.SessionPostQuantum = "", false
+		sum.SSHKex = &kept
 	}
 	seen := map[string]bool{}
 	for _, f := range sum.Findings {
@@ -312,6 +330,9 @@ func summarizeDefences(prev DefenceSummary, rep proto.DefenceReport, own map[net
 			count += " or more"
 		}
 		add(proto.DefencePackageNoSource, "", "warning", count+" installed packages come from no package source and get no updates: "+strings.Join(shown, ", "))
+	}
+	if !hasGap(rep.Gaps, proto.GapDefenceKex) {
+		sum.SSHKex = kexFromReport(rep.SSHKex, add)
 	}
 	if !hasGap(rep.Gaps, proto.GapDefenceBans) {
 		for _, b := range rep.Bans {

@@ -100,6 +100,11 @@ func (h *Host) Defences(ctx context.Context, caller string) (proto.DefenceReport
 	if !h.unclaimedSetup(ctx, containers, add, checked) {
 		gap(proto.GapDefenceSetup)
 	}
+	kex, ok := h.sshKex(ctx, checked)
+	rep.SSHKex = kex
+	if !ok {
+		gap(proto.GapDefenceKex)
+	}
 	if ip, err := netip.ParseAddr(caller); err == nil {
 		rep.Caller = ip.Unmap().String()
 	}

@@ -450,3 +450,48 @@ func TestDockerPublicationsKeepDistinctBindAddresses(t *testing.T) {
 		}
 	}
 }
+
+// OpenSSH 10.6 prints the keywords of `sshd -T` as PasswordAuthentication,
+// where older versions print passwordauthentication. Read as the older
+// form only, a 10.6 server with password login on would be reported as
+// read and off.
+func TestAccessReadsSSHSettingsInAnyCase(t *testing.T) {
+	settings := "Port 2222\nListenAddress 0.0.0.0:2222\nPasswordAuthentication yes\nPermitRootLogin prohibit-password\n" +
+		"PermitEmptyPasswords yes\nPubkeyAuthentication yes\nX11Forwarding yes\nAllowTcpForwarding local\nKbdInteractiveAuthentication yes\n" +
+		"AuthorizedKeysFile /etc/ssh/keys/%u\nAuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys %u\nTrustedUserCAKeys /etc/ssh/user_ca.pub\n"
+	for name, out := range map[string]string{"as OpenSSH 10.6 prints it": settings, "as older versions print it": lowerKeywords(settings)} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := accessHost(t, out)
+			rep, err := h.Access(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rep.SSHRead || !rep.PasswordAuth || !rep.PermitEmptyPasswords || !rep.PubkeyAuth || !rep.X11Forwarding || !rep.KbdInteractive {
+				t.Errorf("settings that are on were read as off: %+v", rep)
+			}
+			if rep.PermitRootLogin != "prohibit-password" || rep.AllowTcpForwarding != "local" {
+				t.Errorf("root login %q, forwarding %q", rep.PermitRootLogin, rep.AllowTcpForwarding)
+			}
+			if !slices.Equal(rep.ListenPorts, []int{2222}) || !slices.Equal(rep.ListenAddresses, []string{"0.0.0.0:2222"}) {
+				t.Errorf("ports %v addresses %v", rep.ListenPorts, rep.ListenAddresses)
+			}
+			for _, g := range []string{"custom AuthorizedKeysFile", "AuthorizedKeysCommand", "ssh certificates"} {
+				if !slices.Contains(rep.Gaps, g) {
+					t.Errorf("gaps %v, want %q", rep.Gaps, g)
+				}
+			}
+		})
+	}
+}
+
+// lowerKeywords lowers the first word of every line and leaves the value.
+func lowerKeywords(settings string) string {
+	lines := strings.Split(settings, "\n")
+	for i, l := range lines {
+		k, v, found := strings.Cut(l, " ")
+		if found {
+			lines[i] = strings.ToLower(k) + " " + v
+		}
+	}
+	return strings.Join(lines, "\n")
+}
