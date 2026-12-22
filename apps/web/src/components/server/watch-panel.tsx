@@ -20,6 +20,7 @@ const gapText: Record<string, string> = {
   'ban lists': 'ban lists',
   'package sources': 'package sources',
   'setup pages': 'setup pages',
+  'ssh key exchange': 'SSH key exchange',
 }
 
 /** The watch check: what would let someone take the server, read every 5 minutes. */
@@ -230,18 +231,66 @@ function Defences({ d }: { d?: DefenceSummary }) {
               A missing finding is not a clean result.
             </p>
           )}
+          <KeyExchange kex={d.sshKex} />
         </>
       )}
       <p className="mt-3 text-xs text-muted-foreground">
         Once an hour esa checks for SSH keys whose options do not stop a
         command, saved firewall rules that will not load or differ from the live
         ones, CrowdSec or fail2ban running without reading or enforcing, bans on
-        your own addresses, packages and sources that get no updates, a
-        logrotate error, and a Portainer setup page nobody has claimed. The
-        watch check adds containers holding a Docker socket that Docker has
-        replaced. A tool that is not installed has no finding. esa only reads
-        and changes nothing.
+        your own addresses, an sshd that accepts key exchange methods that are
+        not post-quantum, packages and sources that get no updates, a logrotate
+        error, and a Portainer setup page nobody has claimed. The watch check
+        adds containers holding a Docker socket that Docker has replaced. A tool
+        that is not installed has no finding. esa only reads and changes
+        nothing.
       </p>
     </>
   )
+}
+
+/** What sshd accepts for key exchange, and what esa's own session got. */
+function KeyExchange({ kex }: { kex?: DefenceSummary['sshKex'] }) {
+  if (!kex) return null
+  return (
+    <div className="mt-3 text-sm">
+      <h4 className="font-medium">SSH key exchange</h4>
+      {kex.offered.length > 0 && (
+        <p className="mt-1 break-words text-muted-foreground">
+          {offeredText(kex.offered)}
+        </p>
+      )}
+      {kex.session !== '' && (
+        <p
+          className={cn(
+            'mt-1 break-words',
+            kex.sessionPostQuantum ? 'text-muted-foreground' : 'text-warn',
+          )}
+        >
+          {kex.sessionPostQuantum
+            ? `The session esa used for this check negotiated ${kex.session}, which is post-quantum.`
+            : `The session esa used for this check negotiated ${kex.session}, which is not post-quantum. It can be recorded now and decrypted later.`}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** ML-KEM and sntrup761 methods, each paired with a classical one. */
+function isPostQuantum(method: string) {
+  return method.startsWith('mlkem') || method.startsWith('sntrup')
+}
+
+function offeredText(offered: string[]) {
+  const postQuantum = offered.filter(isPostQuantum)
+  const others = offered.length - postQuantum.length
+  if (postQuantum.length === 0) {
+    return `sshd accepts ${offered.length} key exchange methods and none is post-quantum.`
+  }
+  if (others === 0) {
+    return `sshd accepts only post-quantum methods: ${postQuantum.join(', ')}.`
+  }
+  return `sshd accepts ${postQuantum.join(', ')} and ${others} other ${
+    others === 1 ? 'method that is' : 'methods that are'
+  } not post-quantum.`
 }

@@ -101,8 +101,10 @@ func (h *Host) Access(ctx context.Context) (proto.AccessReport, error) {
 	} else {
 		rep.SSHRead = true
 		for _, l := range strings.Split(out, "\n") {
-			k, v, _ := strings.Cut(l, " ")
-			switch k {
+			k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
+			// OpenSSH before 10.6 prints the keywords in lower case, 10.6
+			// as PasswordAuthentication.
+			switch strings.ToLower(k) {
 			case "passwordauthentication":
 				rep.PasswordAuth = v == "yes"
 			case "permitrootlogin":

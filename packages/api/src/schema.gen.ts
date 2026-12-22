@@ -3269,7 +3269,7 @@ export interface components {
             stale: boolean;
             /** @description False when the helper is too old for the defences action. Reinstall it. */
             ready: boolean;
-            /** @description Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, or last check. The findings of such a part are the ones from the last report that could read it. */
+            /** @description Parts the last report could not read: key options, saved firewall rules, crowdsec, fail2ban, ban lists, package sources, setup pages, ssh key exchange, or last check. The findings of such a part are the ones from the last report that could read it. */
             gaps: string[];
             /** @description What was found installed and looked at, such as crowdsec, fail2ban, or a saved rules file. A tool that is not installed is not listed and has no finding. */
             checked: string[];
@@ -3277,10 +3277,22 @@ export interface components {
             findings: components["schemas"]["DefenceFinding"][];
             /** @description Apps whose first-run setup page still waits for whoever arrives first. Each opens a critical risky_service alert. */
             unclaimed: components["schemas"]["WatchFinding"][];
+            sshKex?: components["schemas"]["SSHKexSummary"];
+        };
+        /** @description SSH key exchange on this server. Absent when nothing is known, which is not a clean result. A session made with a method that is not post-quantum can be recorded now and decrypted later. */
+        SSHKexSummary: {
+            /** @description The key exchange methods sshd accepts, from its own settings. Empty when the list was not read, for example with an older helper. */
+            offered: string[];
+            /** @description True when sshd accepts at least one post-quantum method. Meaningful only when offered is not empty. */
+            postQuantum: boolean;
+            /** @description The method the SSH session esa used for the last check negotiated. Empty when esa has no SSH session to this server, as with the outbound agent. */
+            session: string;
+            /** @description True when session is a post-quantum method. */
+            sessionPostQuantum: boolean;
         };
         DefenceFinding: {
             subject: string;
-            /** @description One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket. */
+            /** @description One of loose-key, firewall-wont-load, firewall-drift, detector-blind, bouncer-missing, bouncer-stale, bouncer-unhooked, detector-no-jails, package-no-source, source-old-release, logrotate-error, self-ban, stale-socket, kex-no-post-quantum, kex-classical. */
             code: string;
             /**
              * @description A critical finding stops esa from rebooting the server until it is fixed or its notice is accepted as a risk.

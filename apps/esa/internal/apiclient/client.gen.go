@@ -2512,6 +2512,9 @@ type RunServer struct {
 // RunServerStatus defines model for RunServer.Status.
 type RunServerStatus string
 
+// SSHKexSummary SSH key exchange on this server. Absent when nothing is known, which is not a clean result. A session made with a method that is not post-quantum can be recorded now and decrypted later.
+type SSHKexSummary = fleet.SSHKexSummary
+
 // SSHKey defines model for SSHKey.
 type SSHKey struct {
 	Fingerprint string `json:"fingerprint"`
