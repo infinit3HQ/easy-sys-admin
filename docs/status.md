@@ -139,9 +139,9 @@ The add-server page opens on the one-time command and offers outbound HTTPS for 
 
 ### Web app, CLI, MCP, and deploy
 
-- The web app in a real browser at desktop and phone widths. `ESA_SEO` (off by default) publishes `robots.txt` and `/sitemap.xml` for the landing page, pricing, privacy policy, terms, and `/docs`. A self-hosted install leaves it off.
+- The web app in a real browser at desktop and phone widths. `ESA_SEO` (off by default) publishes `robots.txt`, `/sitemap.xml`, and `/llms.txt` for the landing page, pricing, privacy policy, terms, and `/docs`, and adds JSON-LD (`SoftwareApplication`, `WebSite`, `TechArticle`, `FAQPage`, `BreadcrumbList`) to those pages. A self-hosted install leaves it off.
 - A plans dialog and a `/pricing` page. Nothing is charged. Self-Hosted is available from the source. Managed Cloud is marked coming soon. The numbers live in `packages/plans`.
-- Public docs at `/docs` in the web app, rendered from `apps/web/src/content/docs`.
+- Public docs at `/docs` in the web app, rendered from `apps/web/src/content/docs`. They include a FAQ, guides for agentless monitoring and automatic security updates, and comparisons with Cockpit and Ansible.
 - The source tree is under AGPL-3.0-only. The web footer links to the source and shows the running version and commit (`ESA_SOURCE_URL`, `ESA_VERSION`, `ESA_COMMIT`).
 - Terms of Service and Privacy Policy for the hosted beta, in `TERMS.md` and `PRIVACY.md`, rendered at `/terms` and `/privacy`.
 - CLI: login, status, servers, groups, runs (with `--wait`), alerts.

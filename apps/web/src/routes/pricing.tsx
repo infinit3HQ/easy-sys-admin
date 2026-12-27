@@ -14,7 +14,7 @@ export const Route = createFileRoute('/pricing')({
     const seo = loaderData === true
     return {
       meta: [
-        { title: 'Plans · easy-sys-admin' },
+        { title: 'Plans and pricing · Easy Sys Admin' },
         { name: 'description', content: description },
         {
           name: 'robots',
@@ -22,7 +22,10 @@ export const Route = createFileRoute('/pricing')({
         },
         ...(seo
           ? [
-              { property: 'og:title', content: 'Plans · easy-sys-admin' },
+              {
+                property: 'og:title',
+                content: 'Plans and pricing · Easy Sys Admin',
+              },
               { property: 'og:description', content: description },
               { property: 'og:type', content: 'website' },
               {

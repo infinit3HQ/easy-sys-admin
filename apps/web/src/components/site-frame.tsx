@@ -28,6 +28,7 @@ const footerColumns = [
     links: [
       { href: '/docs/quickstart', label: 'Quickstart' },
       { href: '/docs/how-it-works', label: 'How it works' },
+      { href: '/docs/faq', label: 'FAQ' },
       { href: '/docs/cli', label: 'CLI' },
       { href: '/docs/mcp', label: 'MCP' },
     ],
@@ -58,13 +59,13 @@ function SiteFooter() {
                 )}
               >
                 <p className="label">{group.label}</p>
-              <ul className="mt-4 space-y-3">
-                {group.links.map((item) => (
-                  <li key={item.href}>
-                    <a
-                      href={item.href}
-                      className="font-display text-lg leading-none font-semibold text-ink uppercase hover:text-amber"
-                    >
+                <ul className="mt-4 space-y-3">
+                  {group.links.map((item) => (
+                    <li key={item.href}>
+                      <a
+                        href={item.href}
+                        className="font-display text-lg leading-none font-semibold text-ink uppercase hover:text-amber"
+                      >
                         {item.label}
                       </a>
                     </li>

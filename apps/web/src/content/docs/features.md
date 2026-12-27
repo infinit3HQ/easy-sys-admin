@@ -1,5 +1,6 @@
 ---
 title: Features
+metaTitle: Features: monitoring, updates, and cleanups
 description: Status, updates, cleanups, schedules, services, containers, logs, reports, alerts, spaces, tokens, and the audit log.
 ---
 

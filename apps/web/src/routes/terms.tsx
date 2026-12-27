@@ -14,7 +14,7 @@ export const Route = createFileRoute('/terms')({
     const seo = loaderData === true
     return {
       meta: [
-        { title: 'Terms of Service · easy-sys-admin' },
+        { title: 'Terms of Service · Easy Sys Admin' },
         { name: 'description', content: description },
         {
           name: 'robots',
