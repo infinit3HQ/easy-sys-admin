@@ -14,7 +14,7 @@ export const Route = createFileRoute('/privacy')({
     const seo = loaderData === true
     return {
       meta: [
-        { title: 'Privacy Policy · easy-sys-admin' },
+        { title: 'Privacy Policy · Easy Sys Admin' },
         { name: 'description', content: description },
         {
           name: 'robots',

@@ -1,5 +1,6 @@
 ---
 title: MCP
+metaTitle: MCP server for your Linux servers
 description: Connect an AI tool to the /mcp endpoint with an API token.
 ---
 

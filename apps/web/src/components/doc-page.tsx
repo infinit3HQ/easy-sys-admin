@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { PricingCards } from '#/components/pricing'
 import { column } from '#/components/site-frame'
 import { docHref, docSections, rewriteDocHref } from '#/lib/docs'
 import type { DocPage } from '#/lib/docs'
+import { docStructuredData, siteName } from '#/lib/seo'
 import { cn } from '#/lib/utils'
 
 type Block =
@@ -314,16 +315,57 @@ export function DocArticle({ page }: { page: DocPage }) {
   )
 }
 
+/** Inline Markdown reduced to plain text, for structured data. */
+function plainText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+}
+
+/**
+ * Question and answer pairs on a page whose second-level headings end in a
+ * question mark. Each answer is the text up to the next second-level heading.
+ */
+export function faqEntries(
+  markdown: string,
+): Array<{ question: string; answer: string }> {
+  const entries: Array<{ question: string; parts: string[] }> = []
+  let current: { question: string; parts: string[] } | undefined
+  for (const block of parse(markdown)) {
+    if (block.kind === 'h2') {
+      current = block.text.endsWith('?')
+        ? { question: plainText(block.text), parts: [] }
+        : undefined
+      if (current) entries.push(current)
+      continue
+    }
+    if (!current) continue
+    if (block.kind === 'p') current.parts.push(plainText(block.text))
+    if (block.kind === 'ul' || block.kind === 'ol')
+      current.parts.push(...block.items.map(plainText))
+  }
+  return entries
+    .filter((entry) => entry.parts.length > 0)
+    .map((entry) => ({
+      question: entry.question,
+      answer: entry.parts.join(' '),
+    }))
+}
+
 export function docPageHead(
   page: DocPage,
   seo: boolean,
   origin: string,
 ): {
-  meta: Array<Record<string, string>>
+  meta: Array<JSX.IntrinsicElements['meta']>
   links: Array<{ rel: string; href: string }>
 } {
   const path = docHref(page.slug)
-  const title = `${page.title} · easy-sys-admin`
+  // Comparison pages already name the product.
+  const title = page.metaTitle.includes(siteName)
+    ? page.metaTitle
+    : `${page.metaTitle} · ${siteName}`
   return {
     meta: [
       { title },
@@ -334,8 +376,12 @@ export function docPageHead(
             { property: 'og:title', content: title },
             { property: 'og:description', content: page.description },
             { property: 'og:type', content: 'article' },
+            { property: 'og:site_name', content: siteName },
             { property: 'og:url', content: origin ? `${origin}${path}` : path },
           ]
+        : []),
+      ...(seo && origin
+        ? [docStructuredData(page, origin, faqEntries(page.body))]
         : []),
     ],
     links:

@@ -10,6 +10,7 @@ export const docSections: readonly {
       { slug: '', label: 'Introduction' },
       { slug: 'quickstart', label: 'Quickstart' },
       { slug: 'how-it-works', label: 'How it works' },
+      { slug: 'faq', label: 'FAQ' },
     ],
   },
   {
@@ -22,11 +23,25 @@ export const docSections: readonly {
     ],
   },
   {
+    label: 'Guides',
+    items: [
+      { slug: 'agentless-linux-monitoring', label: 'Agentless monitoring' },
+      { slug: 'automatic-security-updates', label: 'Security updates' },
+    ],
+  },
+  {
     label: 'Run it',
     items: [
       { slug: 'self-hosting', label: 'Self-hosting' },
       { slug: 'outbound-agent', label: 'Outbound agent' },
       { slug: 'remove-a-server', label: 'Remove a server' },
+    ],
+  },
+  {
+    label: 'Compare',
+    items: [
+      { slug: 'vs-cockpit', label: 'Cockpit' },
+      { slug: 'vs-ansible', label: 'Ansible' },
     ],
   },
   {
@@ -70,6 +85,8 @@ export function rewriteDocHref(href: string): string {
 export type DocPage = {
   slug: string
   title: string
+  /** Shorter or more specific text for the <title> tag. Falls back to title. */
+  metaTitle: string
   description: string
   body: string
 }
@@ -90,6 +107,7 @@ function sourceFor(slug: string): string | undefined {
 
 function frontmatter(source: string): {
   title: string
+  metaTitle: string
   description: string
   body: string
 } {
@@ -97,6 +115,7 @@ function frontmatter(source: string): {
   const raw = match?.[1] ?? ''
   const body = match ? source.slice(match[0].length) : source
   let title = ''
+  let metaTitle = ''
   let description = ''
   for (const line of raw.split('\n')) {
     const split = line.indexOf(':')
@@ -104,9 +123,10 @@ function frontmatter(source: string): {
     const key = line.slice(0, split).trim()
     const value = line.slice(split + 1).trim()
     if (key === 'title') title = value
+    if (key === 'metaTitle') metaTitle = value
     if (key === 'description') description = value
   }
-  return { title, description, body }
+  return { title, metaTitle: metaTitle || title, description, body }
 }
 
 export function getDoc(slug: string): DocPage | undefined {
