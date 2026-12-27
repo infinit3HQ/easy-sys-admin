@@ -5,10 +5,15 @@ import { useEffect, useState } from 'react'
 import { ArrowRightIcon } from 'lucide-react'
 import { CopyBlock, StatusDot, cn } from '#/components/kit'
 import { PricingDialog, PricingSection } from '#/components/pricing'
-import { column, productName, SiteFrame } from '#/components/site-frame'
+import { column, SiteFrame } from '#/components/site-frame'
 import { siteOrigin } from '#/lib/origin'
-import { sourceLinks } from '#/lib/source'
-import { seoEnabled } from '#/lib/seo'
+import { sourceLinks, sourceOfferFromEnv } from '#/lib/source'
+import {
+  landingStructuredData,
+  seoEnabled,
+  siteName,
+  sitePurpose,
+} from '#/lib/seo'
 import { Button } from '#/components/ui/button'
 import type { ServerStatus } from '@esa/api'
 
@@ -32,11 +37,18 @@ const loadPublicPolicy = createServerFn({ method: 'GET' }).handler(async () => {
     // The control plane is the source of truth when it answers. An allow
     // list there turns ESA_SIGNUP off, which this env value cannot see.
   }
-  return { betaLimits: hostedBeta, signup, seo: seoEnabled() }
+  return {
+    betaLimits: hostedBeta,
+    signup,
+    seo: seoEnabled(),
+    sourceUrl: sourceOfferFromEnv(process.env).url,
+  }
 })
 
-const purpose =
-  'Easy Sys Admin is a web app for people who administer their own Linux servers. It shows every server on one board, installs package updates, and cleans disks on a schedule. You can read this page without signing in.'
+const purpose = `${sitePurpose} You can read this page without signing in.`
+
+// The category words keep this page apart from other products named EasyAdmin.
+const landingTitle = `${siteName}: Linux server dashboard and patching over SSH`
 
 export const Route = createFileRoute('/')({
   ssr: true,
@@ -46,7 +58,7 @@ export const Route = createFileRoute('/')({
     const seo = loaderData?.seo === true
     return {
       meta: [
-        { title: `${productName}: one board for your Linux servers` },
+        { title: landingTitle },
         { name: 'description', content: purpose },
         {
           name: 'robots',
@@ -54,11 +66,15 @@ export const Route = createFileRoute('/')({
         },
         ...(seo
           ? [
-              { property: 'og:title', content: productName },
+              { property: 'og:title', content: landingTitle },
               { property: 'og:description', content: purpose },
               { property: 'og:type', content: 'website' },
+              { property: 'og:site_name', content: siteName },
               { property: 'og:url', content: origin ? `${origin}/` : '/' },
             ]
+          : []),
+        ...(seo && origin
+          ? [landingStructuredData(origin, loaderData.sourceUrl)]
           : []),
       ],
       links: seo && origin ? [{ rel: 'canonical', href: `${origin}/` }] : [],
@@ -549,8 +565,8 @@ function CheckSource() {
           Check the source
         </h2>
         <p className="mt-6 max-w-2xl text-base leading-relaxed text-ink-2">
-          The program is AGPL-3.0-only. Read the repository, the license, or
-          the issues. {commit}
+          The program is AGPL-3.0-only. Read the repository, the license, or the
+          issues. {commit}
         </p>
         <ul className="mt-10 divide-y divide-line-2 border-y border-line-2">
           {sourceLinks(source).map((item) => (

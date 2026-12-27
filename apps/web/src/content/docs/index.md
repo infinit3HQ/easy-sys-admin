@@ -1,5 +1,6 @@
 ---
 title: Introduction
+metaTitle: Documentation
 description: What Easy Sys Admin is, and how the hosted beta, the CLI, and MCP fit together.
 ---
 
@@ -22,12 +23,14 @@ The hosted public beta is at [easysysadmin.app](https://easysysadmin.app). Sign 
 
 The web app, the `esa` CLI, and the MCP endpoint all use one HTTP API. A browser uses a session cookie. The CLI and MCP use an API token you create under Settings.
 
-| You want to                                                 | Start here                    |
-| ----------------------------------------------------------- | ----------------------------- |
-| Add your first server on the hosted beta                    | [Quickstart](/quickstart)     |
-| See what runs on a server, and what it is not allowed to do | [How it works](/how-it-works) |
-| Look up a command or an MCP tool                            | [CLI](/cli), [MCP](/mcp)      |
-| Call the HTTP API                                           | [API reference](/api)         |
-| Run the control plane yourself                              | [Self-hosting](/self-hosting) |
+| You want to                                                 | Start here                                     |
+| ----------------------------------------------------------- | ---------------------------------------------- |
+| Add your first server on the hosted beta                    | [Quickstart](/quickstart)                      |
+| See what runs on a server, and what it is not allowed to do | [How it works](/how-it-works)                  |
+| Look up a command or an MCP tool                            | [CLI](/cli), [MCP](/mcp)                       |
+| Call the HTTP API                                           | [API reference](/api)                          |
+| Run the control plane yourself                              | [Self-hosting](/self-hosting)                  |
+| Read short answers to common questions                      | [FAQ](/faq)                                    |
+| Compare it with Cockpit or Ansible                          | [Cockpit](/vs-cockpit), [Ansible](/vs-ansible) |
 
 Self-Hosted is the same software, run by you. The license sets no usage cap. The default is 500 servers per account, and that number is a setting. The source is [github.com/infinit3HQ/easy-sys-admin](https://github.com/infinit3HQ/easy-sys-admin). Managed Cloud, where we host it for you, is coming soon. See [Plans](/pricing).

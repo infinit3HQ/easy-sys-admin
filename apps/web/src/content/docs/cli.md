@@ -1,5 +1,6 @@
 ---
 title: CLI
+metaTitle: esa CLI reference
 description: esa login, status, servers, groups, runs, and alerts.
 ---
 

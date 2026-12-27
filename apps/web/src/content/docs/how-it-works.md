@@ -1,5 +1,6 @@
 ---
 title: How it works
+metaTitle: How SSH-only server management works
 description: The control plane, the restricted esa user, host key pinning, and what never runs on a server.
 ---
 
